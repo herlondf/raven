@@ -1,46 +1,164 @@
 # Raven
 
-Cliente de API para desktop. Faz o que o Postman faz, sem propaganda e sem IA no caminho.
+Cliente de API para desktop. Faz o que o Postman faz, sem propaganda, sem conta e sem nuvem.
+Collections são arquivos YAML: dá para versionar no git e revisar em PR.
 
 Proposta completa: [PROPOSTA.md](./PROPOSTA.md).
+
+## O que tem
+
+- **Requisições**: métodos HTTP, headers, corpo JSON, texto, form e multipart (com arquivo), resposta com
+  status, tempo, tamanho, corpo formatado e headers. Abas, atalhos e histórico em SQLite.
+- **Collections e workspaces**: cada workspace é uma pasta; cada requisição, um arquivo. Pastas passam
+  variáveis, headers e scripts para o que está dentro (`_folder.yaml`).
+- **Ambientes**: `{{variavel}}` em URL, headers e corpo. Troca com um clique. Segredos ficam em
+  `environments/<nome>.secret.yaml`, que o git ignora.
+- **Pré e pós-scripts** em JavaScript (QuickJS embutido): `req`, `res`, `env`, `vars`, `expect`, `test`,
+  `console`, e compatibilidade com `pm.*` do Postman. Sem disco e sem rede; limite de 5 s e 64 MB.
+- **Testes e runner**: roda uma pasta inteira em ordem e mostra o relatório. Também na linha de comando.
+- **Importar do Postman**: collections v2.x e ambientes. Auth vira header; respostas salvas viram exemplos;
+  o que não tem equivalente vira aviso.
+- **Mock server**: responde com os exemplos salvos. `{{base_url}}/users/:id` vira a rota `/users/*`.
+- **Webhooks**: recebe qualquer chamada e mostra o que chegou.
+- **Monitors**: rodam uma pasta de tempos em tempos e avisam quando algo falha.
+- **Controle por IA (MCP)**: 28 ferramentas. Tudo que a IA faz aparece na tela.
+- **Modo gravação**: borra tokens, corpos e caminhos; no Windows liga a porta CDP para o Playwright.
+
+Mock, webhooks, monitors e MCP rodam dentro do app e só escutam em `127.0.0.1`. Fechou o app, param.
 
 ## Estrutura
 
 ```
-crates/raven-core/   lógica (Rust): variáveis, disparo, scripts, testes
-app/src-tauri/       casca do app desktop (Rust + Tauri)
-app/src/             tela (Svelte + TypeScript)
+crates/raven-core/   núcleo: modelo, disparo, workspace, ambientes, scripts, runner,
+                     Postman, mock, webhook, monitors, histórico (sem tela)
+crates/raven-mcp/    servidor MCP (Streamable HTTP) sobre a Session do núcleo
+crates/raven-cli/    raven-cli: run, send, import, list, init
+app/src-tauri/       casca do app (Tauri 2): commands, eventos, ajustes, MCP
+app/src/             tela (Svelte 5 + TypeScript + CodeMirror 6)
+scripts/             headless.sh e e2e.sh (teste do app de verdade, sem tela)
 ```
+
+A `Session` do núcleo é o centro: tela, MCP e monitors passam por ela, e cada ação emite um evento.
+O app repassa os eventos para a tela, por isso o que a IA faz aparece na hora.
 
 ## Rodar
 
-Tudo roda no container `rust` de `~/containers` (Rust, Node e WebKitGTK), nada instalado na máquina:
+Tudo roda no container `rust` de `~/containers` (Rust, Node e WebKitGTK), nada instalado na máquina.
+Rode os comandos **da raiz do repositório**: o `dev` monta só a pasta atual.
 
 ```sh
-cd app
-dev rust npm install
-dev rust npm run tauri dev     # abre o app (janela no Wayland do host)
+dev rust bash -c "cd app && npm install"
+dev rust bash -c "cd app && npm run tauri dev"     # abre o app no Wayland do host
 ```
 
-Testes e lint, na raiz:
+Testes:
 
 ```sh
-dev rust cargo test                        # núcleo, sem rede
-dev rust cargo test -- --include-ignored   # inclui o teste de HTTPS real
+dev rust cargo test --workspace                    # núcleo, MCP (por HTTP) e app
+dev rust cargo test -- --include-ignored           # inclui o teste de HTTPS real
 dev rust cargo clippy --workspace --all-targets
 dev rust bash -c "cd app && npm run check"
+dev rust scripts/e2e.sh                            # app real num Wayland headless
 ```
 
-## Estado atual
+O `scripts/e2e.sh` abre o app num compositor headless (`cage`), sem tocar na tela do host. Ele faz três coisas:
 
-Fase 1 da proposta (requisição básica).
+1. Controla o app pelo MCP: cria workspace, mock, ambiente, edita, envia, roda testes, webhook, monitor e modo gravação.
+2. Usa a tela pelo teclado: nova aba, digita, `Ctrl+Enter`, `Ctrl+S`.
+3. Valida o MCP com o cliente oficial (MCP Inspector, em modo `--strict`).
 
-- `raven-core`: modelo da requisição no formato YAML da proposta, disparo HTTP com `reqwest`
-  (troca `{{variavel}}` em URL, headers e corpo), leitura e gravação do arquivo.
-- App: método, URL, headers, corpo (JSON ou texto) e resposta com status, tempo, tamanho, corpo e headers.
-  Abre e salva `.yaml`. Atalhos: `Ctrl+Enter` envia, `Ctrl+S` salva, `Ctrl+Shift+S` salva como,
-  `Ctrl+O` abre, `Ctrl+N` nova.
-- Todo elemento clicável tem `data-testid` fixo (fase 3).
-- Scripts do arquivo são preservados ao salvar, mas ainda não rodam (fase 5).
+Ele confere cada passo e salva prints em `target/shots/`.
 
-Próximo: fase 2 (collections, workspaces e ambientes).
+## CLI
+
+```sh
+raven-cli -w meu-workspace init --name "Minha API"
+raven-cli -w meu-workspace import export-do-postman.json
+raven-cli -w meu-workspace list
+raven-cli -w meu-workspace send usuarios/criar.yaml --env dev
+raven-cli -w meu-workspace run usuarios --env homolog    # código 1 se algo falhar (CI)
+raven-cli -w meu-workspace run --json > relatorio.json
+```
+
+## Controle por IA (MCP)
+
+1. Em **Ajustes → Controle por IA**, ligue o MCP (desligado por padrão). Porta padrão: 7717.
+2. Copie o comando mostrado e rode no terminal:
+
+   ```sh
+   claude mcp add --transport http raven http://127.0.0.1:7717/mcp --header "Authorization: Bearer <token>"
+   ```
+
+O token muda a cada vez que o app abre. Para automação, o app grava `url` e `token` em
+`~/.config/com.herlondf.raven/mcp.json` (só o dono lê). Variáveis de ambiente para scripts:
+
+| Variável | Efeito |
+| --- | --- |
+| `RAVEN_MCP=1` | Liga o MCP nesta execução. |
+| `RAVEN_MCP_PORT` | Porta do MCP. |
+| `RAVEN_MCP_TOKEN` | Token fixo (em vez de um novo). |
+| `RAVEN_WORKSPACE` | Abre este workspace. |
+| `RAVEN_RECORDING=1` ou `--recording` | Modo gravação. No Windows, liga `--remote-debugging-port` (padrão 9222, ou `RAVEN_CDP_PORT`). |
+
+Ferramentas: `workspace_info`, `open_workspace`, `create_workspace`, `list_collections`, `open_request`,
+`create_request`, `edit_request`, `delete_item`, `create_folder`, `list_environments`, `get_environment`,
+`set_environment`, `set_variable`, `send_request`, `run_collection`, `import_postman`, `save_example`,
+`start_mock`, `stop_mock`, `start_webhook`, `stop_webhook`, `list_webhook_events`, `list_monitors`,
+`save_monitor`, `delete_monitor`, `run_monitor`, `history`, `set_recording_mode`.
+
+## Atalhos
+
+| Atalho | Ação |
+| --- | --- |
+| `Ctrl+Enter` | Envia |
+| `Ctrl+S` | Salva |
+| `Ctrl+T` / `Ctrl+N` | Nova requisição avulsa |
+| `Ctrl+W` | Fecha a aba |
+| `Ctrl+1` … `Ctrl+8` | Requisições, Ambientes, Runner, Mock, Webhooks, Monitors, Histórico, Ajustes |
+
+## Formato dos arquivos
+
+```
+meu-workspace/
+├── raven.yaml                  nome, variáveis globais, monitors, portas do mock e webhook
+├── environments/
+│   ├── dev.yaml
+│   └── dev.secret.yaml         fora do git
+└── collections/
+    └── usuarios/
+        ├── _folder.yaml        variáveis, headers e scripts herdados
+        └── criar.yaml
+```
+
+```yaml
+name: Criar usuário
+method: POST
+url: "{{base_url}}/users"
+headers:
+  Authorization: "Bearer {{token}}"
+body:
+  json: |
+    { "name": "Ana" }
+scripts:
+  post: |
+    expect(res.status).toBe(201);
+    env.set("user_id", res.json().id);
+examples:
+  - name: criado
+    status: 201
+    body: '{"id": 1, "name": "Ana"}'
+```
+
+Prioridade das variáveis: workspace < pasta < ambiente < `vars.set` dos scripts.
+
+## Limites conhecidos
+
+- O binário release do app tem 16,6 MB no Linux, acima dos ~10 MB estimados na proposta, porque traz
+  QuickJS, SQLite e os servidores embutidos. A CLI tem 9,6 MB. O pacote instalável (`tauri build` com
+  bundle: .deb, .rpm, AppImage, .msi) ainda não foi gerado nem testado.
+- Playwright via CDP só funciona no Windows (WebView2). No Linux e no macOS o Tauri usa WebKit.
+  Testado aqui só no Linux, com `cage` + `wtype` em vez do Playwright.
+- Scripts não têm `pm.sendRequest`, `pm.cookies`, `CryptoJS` nem `require`. A importação avisa quando aparecem.
+- Auth OAuth 2, Digest e AWS do Postman não são convertidas (vira aviso).
+- Webhook de serviço externo precisa de túnel (`cloudflared`, `ngrok`).
+- gRPC e GraphQL nativo ficaram fora (corpo GraphQL do Postman vira JSON).

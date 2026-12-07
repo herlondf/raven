@@ -155,8 +155,8 @@ pub fn list() -> Vec<Value> {
         tool(
             "set_environment",
             "Trocar ambiente",
-            "Troca o ambiente ativo. name vazio ou null desliga.",
-            json!({ "name": { "type": ["string", "null"] } }),
+            "Troca o ambiente ativo. Sem name (ou vazio) fica sem ambiente.",
+            json!({ "name": s("Nome do ambiente") }),
             &[],
         ),
         tool(

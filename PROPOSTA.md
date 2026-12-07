@@ -2,7 +2,7 @@
 
 Cliente de API para desktop. Faz o que o Postman faz, sem a poluição.
 
-> Status: proposta. Nada implementado ainda.
+> Status: fases 0 a 7 implementadas (dezembro de 2026). Ver seção 8 e o README.
 
 ---
 
@@ -65,7 +65,7 @@ Limite conhecido do webhook: um serviço de fora (GitHub, Stripe, etc.) não alc
 | Motor de scripts | `rquickjs` (QuickJS) | Motor JS pequeno, embutido no binário. |
 | Timer dos monitors | `tokio::time::interval` | Já vem com o runtime. |
 | Histórico de requisições | SQLite (`rusqlite`) | Histórico cresce muito. Não vale um arquivo por item. |
-| Controle por IA | MCP (`rmcp`, SDK oficial em Rust) | Padrão que Claude e outras IAs já falam. Ver seção 7.1. |
+| Controle por IA | MCP próprio sobre `axum` | Padrão que Claude e outras IAs já falam. Ver seção 7.1. Trocado o `rmcp`: o transporte usado (Streamable HTTP com resposta JSON) é pequeno, e o `rmcp` muda muito de API entre versões. Validado com o MCP Inspector oficial. |
 
 ### Onde fica cada linguagem
 
@@ -79,13 +79,15 @@ A tela pede as coisas ao Rust por "commands", parecido com chamar uma API.
 
 ## 5. Arquitetura
 
-Workspace Cargo com duas partes:
+Workspace Cargo:
 
 ```
 raven/
 ├── Cargo.toml          ← workspace
 ├── crates/
-│   └── raven-core/     ← lógica: disparo, variáveis, scripts, testes, mock
+│   ├── raven-core/     ← lógica: disparo, variáveis, scripts, testes, mock
+│   ├── raven-mcp/      ← servidor MCP sobre o núcleo
+│   └── raven-cli/      ← `raven-cli run` para o CI
 └── app/
     ├── src-tauri/      ← casca Rust do Tauri, chama o raven-core, serve o MCP
     └── src/            ← interface (Svelte)
@@ -93,7 +95,7 @@ raven/
 
 - **`raven-core`** não sabe que existe tela. Dá para testar com `cargo test` sem abrir o app.
 - **`app`** só desenha a tela e chama o core por "commands" do Tauri.
-- Uma CLI (`raven run collection/`) para rodar testes no CI fica fácil depois. Ela usa o mesmo core.
+- A CLI (`raven-cli run pasta/`) roda os testes no CI com o mesmo core. O nome é `raven-cli` para não colidir com o binário do app.
 
 ## 6. Formato dos arquivos
 
@@ -180,16 +182,18 @@ O MCP dispara requisições reais. Então:
 
 ## 8. Fases
 
-| Fase | Entrega | Resultado |
-| --- | --- | --- |
-| 0 | Esqueleto | Workspace Cargo + Tauri abrindo uma janela. |
-| 1 | Requisição básica | Monta e dispara GET/POST, mostra resposta, salva em arquivo. |
-| 2 | Collections + workspaces + ambientes | Itens 1, 3 e 7. Já dá para usar no dia a dia. |
-| 3 | Controle por IA | MCP + `data-testid` + conexão Playwright. Seção 7.1. |
-| 4 | Importar do Postman | Item 9. Traz as collections atuais para o Raven. |
-| 5 | Scripts e testes | Itens 2 e 8. Runner de collection com relatório. |
-| 6 | Mock server | Item 4. |
-| 7 | Monitors e webhooks | Itens 5 e 6. |
+| Fase | Entrega | Resultado | Estado |
+| --- | --- | --- | --- |
+| 0 | Esqueleto | Workspace Cargo + Tauri abrindo uma janela. | Feito |
+| 1 | Requisição básica | Monta e dispara GET/POST, mostra resposta, salva em arquivo. | Feito |
+| 2 | Collections + workspaces + ambientes | Itens 1, 3 e 7. Já dá para usar no dia a dia. | Feito |
+| 3 | Controle por IA | MCP + `data-testid` + conexão Playwright. Seção 7.1. | Feito. CDP no Windows não testado (sem Windows aqui). |
+| 4 | Importar do Postman | Item 9. Traz as collections atuais para o Raven. | Feito |
+| 5 | Scripts e testes | Itens 2 e 8. Runner de collection com relatório. | Feito |
+| 6 | Mock server | Item 4. | Feito |
+| 7 | Monitors e webhooks | Itens 5 e 6. | Feito |
+
+Além do previsto: histórico em SQLite e `raven-cli`. O app foi testado de ponta a ponta num Wayland headless (`scripts/e2e.sh`).
 
 O controle por IA vem cedo (fase 3) porque o vídeo depende dele. Cada recurso novo depois disso já nasce com sua ferramenta MCP e seus `data-testid`.
 
