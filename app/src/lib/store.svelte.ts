@@ -1,0 +1,520 @@
+// Estado da tela. Tudo que muda no núcleo chega como evento "raven"
+// (de um clique, do MCP ou de um monitor) e é tratado em `handle`.
+
+import { listen } from "@tauri-apps/api/event";
+import { api } from "./api";
+import { recordFrom, rowsFrom } from "./format";
+import type {
+  BodyMode,
+  Example,
+  McpInfo,
+  MockHit,
+  MockStatus,
+  MonitorState,
+  PartValue,
+  RavenEvent,
+  Request,
+  Row,
+  RunItem,
+  RunReport,
+  SendOutcome,
+  TreeNode,
+  WebhookEvent,
+  WebhookStatus,
+  WorkspaceInfo,
+} from "./types";
+
+export type View =
+  | "requests"
+  | "environments"
+  | "folder"
+  | "runner"
+  | "mock"
+  | "webhook"
+  | "monitors"
+  | "history"
+  | "settings";
+
+export interface PartRow {
+  key: string;
+  value: string;
+  file: boolean;
+}
+
+export interface Tab {
+  id: string;
+  /** Caminho em collections/; `null` = requisição avulsa, ainda não salva. */
+  path: string | null;
+  name: string;
+  method: string;
+  url: string;
+  headers: Row[];
+  bodyMode: BodyMode;
+  bodyText: string;
+  form: Row[];
+  multipart: PartRow[];
+  pre: string;
+  post: string;
+  examples: Example[];
+  /** Snapshot do que está no disco, para saber se há alteração. */
+  saved: string;
+  outcome: SendOutcome | null;
+  sending: boolean;
+  /** Veio do MCP (avulsa). */
+  fromAi?: boolean;
+}
+
+export interface Toast {
+  id: number;
+  kind: "info" | "ok" | "error";
+  text: string;
+}
+
+export interface Dialog {
+  kind: "prompt" | "confirm";
+  title: string;
+  value: string;
+  okLabel: string;
+  danger: boolean;
+  resolve: (v: string | null) => void;
+}
+
+export interface RunState {
+  running: boolean;
+  target: string;
+  total: number;
+  items: RunItem[];
+  report: RunReport | null;
+}
+
+let seq = 0;
+const newId = () => `t${++seq}`;
+
+export function toRequest(t: Tab): Request {
+  const req: Request = {
+    name: t.name,
+    method: t.method,
+    url: t.url,
+    headers: recordFrom(t.headers),
+  };
+  if (t.bodyMode === "json") req.body = { json: t.bodyText };
+  else if (t.bodyMode === "text") req.body = { text: t.bodyText };
+  else if (t.bodyMode === "form") req.body = { form: recordFrom(t.form) };
+  else if (t.bodyMode === "multipart") {
+    const parts: Record<string, PartValue> = {};
+    for (const p of t.multipart) {
+      if (p.key.trim()) parts[p.key.trim()] = p.file ? { file: p.value } : p.value;
+    }
+    req.body = { multipart: parts };
+  }
+  const scripts: { pre?: string; post?: string } = {};
+  if (t.pre.trim()) scripts.pre = t.pre;
+  if (t.post.trim()) scripts.post = t.post;
+  if (scripts.pre || scripts.post) req.scripts = scripts;
+  if (t.examples.length) req.examples = t.examples;
+  return req;
+}
+
+function tabFrom(path: string | null, req: Request, saved = true): Tab {
+  const b = req.body ?? {};
+  let bodyMode: BodyMode = "none";
+  if (b.json != null) bodyMode = "json";
+  else if (b.text != null) bodyMode = "text";
+  else if (b.form != null) bodyMode = "form";
+  else if (b.multipart != null) bodyMode = "multipart";
+  const t: Tab = {
+    id: newId(),
+    path,
+    name: req.name,
+    method: (req.method || "GET").toUpperCase(),
+    url: req.url ?? "",
+    headers: rowsFrom(req.headers),
+    bodyMode,
+    bodyText: b.json ?? b.text ?? "",
+    form: rowsFrom(b.form),
+    multipart: Object.entries(b.multipart ?? {}).map(([key, v]) =>
+      typeof v === "string" ? { key, value: v, file: false } : { key, value: v.file, file: true },
+    ),
+    pre: req.scripts?.pre ?? "",
+    post: req.scripts?.post ?? "",
+    examples: req.examples ?? [],
+    saved: "",
+    outcome: null,
+    sending: false,
+  };
+  t.saved = saved ? JSON.stringify(toRequest(t)) : "";
+  return t;
+}
+
+function updateTabFrom(t: Tab, req: Request) {
+  const fresh = tabFrom(t.path, req);
+  Object.assign(t, { ...fresh, id: t.id, outcome: t.outcome, sending: t.sending, fromAi: t.fromAi });
+}
+
+export function isDirty(t: Tab): boolean {
+  return JSON.stringify(toRequest(t)) !== t.saved;
+}
+
+class Store {
+  ready = $state(false);
+  workspace = $state<WorkspaceInfo | null>(null);
+  recent = $state<string[]>([]);
+  tree = $state<TreeNode[]>([]);
+  environments = $state<string[]>([]);
+  activeEnv = $state<string | null>(null);
+  tabs = $state<Tab[]>([]);
+  activeTabId = $state<string | null>(null);
+  view = $state<View>("requests");
+  folderPath = $state("");
+  envSelected = $state<string | null>(null);
+  envVersion = $state(0);
+  historyVersion = $state(0);
+  recording = $state(false);
+  mcp = $state<McpInfo | null>(null);
+  run = $state<RunState>({ running: false, target: "", total: 0, items: [], report: null });
+  mock = $state<MockStatus | null>(null);
+  mockHits = $state<MockHit[]>([]);
+  webhook = $state<WebhookStatus | null>(null);
+  webhookEvents = $state<WebhookEvent[]>([]);
+  monitors = $state<MonitorState[]>([]);
+  toasts = $state<Toast[]>([]);
+  dialog = $state<Dialog | null>(null);
+  /** Última ação vinda do MCP, para o indicador na barra. */
+  aiActivity = $state<{ text: string; ts: number } | null>(null);
+
+  private opening = new Map<string, Promise<Tab | null>>();
+
+  get activeTab(): Tab | null {
+    return this.tabs.find((t) => t.id === this.activeTabId) ?? null;
+  }
+
+  async init() {
+    await listen<RavenEvent>("raven", (e) => this.handle(e.payload));
+    await listen("raven-ready", () => this.refreshApp());
+    await this.refreshApp();
+    this.ready = true;
+  }
+
+  async refreshApp() {
+    const s = await api.appState();
+    this.recent = s.recent;
+    this.recording = s.recording;
+    this.mcp = s.mcp;
+    if (s.workspace && s.workspace.root !== this.workspace?.root) {
+      await this.loadWorkspace(s.workspace);
+    }
+  }
+
+  private async loadWorkspace(info: WorkspaceInfo) {
+    this.workspace = info;
+    this.environments = info.environments;
+    this.activeEnv = info.active_environment;
+    this.tabs = [];
+    this.activeTabId = null;
+    this.view = "requests";
+    this.run = { running: false, target: "", total: 0, items: [], report: null };
+    this.mockHits = [];
+    this.webhookEvents = [];
+    this.envSelected = info.active_environment ?? info.environments[0] ?? null;
+    const app = await api.appState();
+    this.recent = app.recent;
+    await Promise.all([
+      this.refreshTree(),
+      api.mockStatus().then((m) => (this.mock = m)).catch(() => {}),
+      api.webhookStatus().then((w) => (this.webhook = w)),
+      api.monitors().then((m) => (this.monitors = m)).catch(() => {}),
+    ]);
+  }
+
+  /** Pede um texto. `null` = cancelou. */
+  ask(title: string, value = "", okLabel = "OK"): Promise<string | null> {
+    return new Promise((resolve) => {
+      this.dialog = { kind: "prompt", title, value, okLabel, danger: false, resolve };
+    });
+  }
+
+  async confirm(title: string, okLabel = "Confirmar", danger = true): Promise<boolean> {
+    const r = await new Promise<string | null>((resolve) => {
+      this.dialog = { kind: "confirm", title, value: "", okLabel, danger, resolve };
+    });
+    return r !== null;
+  }
+
+  closeDialog(value: string | null) {
+    const d = this.dialog;
+    this.dialog = null;
+    d?.resolve(value);
+  }
+
+  toast(kind: Toast["kind"], text: string) {
+    const id = ++seq;
+    this.toasts.push({ id, kind, text });
+    setTimeout(() => this.dismiss(id), kind === "error" ? 9000 : 4000);
+  }
+
+  dismiss(id: number) {
+    this.toasts = this.toasts.filter((t) => t.id !== id);
+  }
+
+  /** Roda uma ação e mostra o erro, se houver. */
+  async attempt<T>(fn: () => Promise<T>, okText?: string): Promise<T | undefined> {
+    try {
+      const r = await fn();
+      if (okText) this.toast("ok", okText);
+      return r;
+    } catch (e) {
+      this.toast("error", String(e));
+      return undefined;
+    }
+  }
+
+  private ai(text: string) {
+    this.aiActivity = { text, ts: Date.now() };
+  }
+
+  // ---------- eventos ----------
+
+  async handle(e: RavenEvent) {
+    switch (e.type) {
+      case "workspace_opened":
+        await this.loadWorkspace(e.info);
+        break;
+      case "workspace_closed":
+        this.workspace = null;
+        this.tree = [];
+        this.tabs = [];
+        this.activeTabId = null;
+        this.recent = (await api.appState()).recent;
+        break;
+      case "tree_changed":
+        await this.refreshTree();
+        await this.reloadCleanTabs();
+        this.mock = await api.mockStatus().catch(() => this.mock);
+        break;
+      case "environments_changed":
+        this.environments = await api.listEnvironments().catch(() => this.environments);
+        if (!this.envSelected || !this.environments.includes(this.envSelected)) {
+          this.envSelected = e.name ?? this.activeEnv ?? this.environments[0] ?? null;
+        }
+        this.envVersion++;
+        break;
+      case "active_environment":
+        this.activeEnv = e.name;
+        if (!this.envSelected) this.envSelected = e.name;
+        break;
+      case "open_request":
+        this.view = "requests";
+        await this.openRequest(e.path);
+        break;
+      case "request_sent":
+        await this.onSent(e.outcome);
+        this.historyVersion++;
+        break;
+      case "run_started":
+        this.view = "runner";
+        this.run = { running: true, target: e.target, total: e.total, items: [], report: null };
+        break;
+      case "run_progress":
+        this.run.items.push(e.item);
+        this.run.total = e.total;
+        break;
+      case "run_finished":
+        this.run.running = false;
+        this.run.report = e.report;
+        this.historyVersion++;
+        break;
+      case "mock":
+        this.mock = e.status;
+        break;
+      case "mock_hit":
+        this.mockHits.unshift(e.hit);
+        this.mockHits.length = Math.min(this.mockHits.length, 200);
+        break;
+      case "webhook":
+        this.webhook = e.status;
+        break;
+      case "webhook_received":
+        this.webhookEvents.unshift(e.event);
+        this.webhookEvents.length = Math.min(this.webhookEvents.length, 200);
+        break;
+      case "monitor_result": {
+        this.monitors = await api.monitors().catch(() => this.monitors);
+        const r = e.result;
+        if (!r.passed) this.toast("error", `Monitor "${r.monitor}" falhou: ${r.summary ?? ""}`);
+        break;
+      }
+      case "recording_mode":
+        this.recording = e.enabled;
+        break;
+    }
+  }
+
+  private async onSent(o: SendOutcome) {
+    let tab: Tab | null = null;
+    if (o.path) {
+      tab = this.tabs.find((t) => t.path === o.path) ?? (await this.openRequest(o.path));
+    } else {
+      tab = this.tabs.find((t) => t.path === null && t.sending) ?? null;
+      if (!tab) {
+        // Requisição avulsa disparada pela IA: abre numa aba nova.
+        tab = this.newScratch(false);
+        const req: Request = {
+          name: o.name || "Avulsa (IA)",
+          method: o.sent?.method ?? "GET",
+          url: o.sent?.url ?? "",
+          headers: o.sent?.headers ?? {},
+        };
+        if (o.sent?.body) req.body = { text: o.sent.body };
+        updateTabFrom(tab, req);
+        tab.saved = "";
+        tab.fromAi = true;
+        this.ai(`enviou ${req.method} ${req.url}`);
+      }
+    }
+    if (!tab) return;
+    tab.outcome = o;
+    tab.sending = false;
+    this.view = "requests";
+    this.activeTabId = tab.id;
+  }
+
+  // ---------- workspace ----------
+
+  async refreshTree() {
+    this.tree = this.workspace ? await api.tree().catch(() => []) : [];
+  }
+
+  /** Abas sem alteração acompanham o disco (ex.: a IA editou o arquivo). */
+  private async reloadCleanTabs() {
+    for (const t of [...this.tabs]) {
+      if (!t.path || isDirty(t)) continue;
+      try {
+        const req = await api.readRequest(t.path);
+        if (JSON.stringify(req) !== JSON.stringify(JSON.parse(t.saved))) updateTabFrom(t, req);
+      } catch {
+        // Arquivo sumiu: fecha a aba.
+        this.tabs = this.tabs.filter((x) => x.id !== t.id);
+        if (this.activeTabId === t.id) this.activeTabId = this.tabs.at(-1)?.id ?? null;
+      }
+    }
+  }
+
+  async openWorkspace(path: string) {
+    await this.attempt(() => api.openWorkspace(path));
+  }
+
+  async createWorkspace(path: string, name: string) {
+    await this.attempt(() => api.createWorkspace(path, name), "Workspace criado");
+  }
+
+  async setEnvironment(name: string | null) {
+    await this.attempt(() => api.setActiveEnvironment(name));
+  }
+
+  // ---------- abas ----------
+
+  openRequest(path: string): Promise<Tab | null> {
+    const existing = this.tabs.find((t) => t.path === path);
+    if (existing) {
+      this.activeTabId = existing.id;
+      this.view = "requests";
+      return Promise.resolve(existing);
+    }
+    const pending = this.opening.get(path);
+    if (pending) return pending;
+    const p = (async () => {
+      try {
+        const req = await api.readRequest(path);
+        const again = this.tabs.find((t) => t.path === path);
+        if (again) return again;
+        const tab = tabFrom(path, req);
+        this.tabs.push(tab);
+        this.activeTabId = tab.id;
+        this.view = "requests";
+        return this.tabs.find((t) => t.id === tab.id) ?? null;
+      } catch (e) {
+        this.toast("error", String(e));
+        return null;
+      } finally {
+        this.opening.delete(path);
+      }
+    })();
+    this.opening.set(path, p);
+    return p;
+  }
+
+  newScratch(activate = true): Tab {
+    const tab = tabFrom(null, { name: "Nova requisição", method: "GET", url: "", headers: {} });
+    this.tabs.push(tab);
+    if (activate) {
+      this.activeTabId = tab.id;
+      this.view = "requests";
+    }
+    return this.tabs.find((t) => t.id === tab.id)!;
+  }
+
+  async closeTab(id: string) {
+    const t = this.tabs.find((x) => x.id === id);
+    if (t && isDirty(t) && !(await this.confirm(`"${t.name}" tem alterações não salvas. Fechar mesmo assim?`, "Fechar")))
+      return;
+    const i = this.tabs.findIndex((x) => x.id === id);
+    this.tabs = this.tabs.filter((x) => x.id !== id);
+    if (this.activeTabId === id) this.activeTabId = this.tabs[Math.max(0, i - 1)]?.id ?? null;
+  }
+
+  /** Salva. Aba avulsa vai para `folder` (padrão: raiz). */
+  async saveTab(t: Tab, folder = "") {
+    const req = toRequest(t);
+    if (t.path) {
+      const ok = await this.attempt(() => api.saveRequest(t.path!, req));
+      if (ok !== undefined) t.saved = JSON.stringify(req);
+    } else {
+      const path = await this.attempt(() => api.createRequest(folder, req));
+      if (path) {
+        t.path = path;
+        t.saved = JSON.stringify(req);
+        t.fromAi = false;
+        this.toast("ok", `Salvo em ${path}`);
+      }
+    }
+  }
+
+  async send(t: Tab) {
+    if (t.sending || !t.url.trim()) return;
+    t.sending = true;
+    try {
+      const outcome = await api.sendRequest(t.path, toRequest(t));
+      const tab = this.tabs.find((x) => x.id === t.id);
+      if (tab) {
+        tab.outcome = outcome;
+        tab.sending = false;
+      }
+    } catch (e) {
+      t.sending = false;
+      this.toast("error", String(e));
+    }
+  }
+
+  /** Depois de renomear: corrige caminhos das abas abertas. */
+  movePaths(from: string, to: string) {
+    for (const t of this.tabs) {
+      if (!t.path) continue;
+      if (t.path === from) t.path = to;
+      else if (t.path.startsWith(from + "/")) t.path = to + t.path.slice(from.length);
+    }
+  }
+
+  async createRequestIn(folder: string) {
+    const path = await this.attempt(() =>
+      api.createRequest(folder, { name: "Nova requisição", method: "GET", url: "{{base_url}}/", headers: {} }),
+    );
+    if (path) await this.openRequest(path);
+  }
+
+  async runTarget(target: string, environment: string | null = null) {
+    this.view = "runner";
+    await this.attempt(() => api.runCollection(target, environment));
+  }
+}
+
+export const store = new Store();

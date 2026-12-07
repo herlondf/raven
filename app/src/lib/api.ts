@@ -2,27 +2,81 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import type { Request, Response } from "./types";
+import type * as T from "./types";
 
-const FILTERS = [{ name: "Requisição Raven", extensions: ["yaml", "yml"] }];
+export const api = {
+  appState: () => invoke<T.AppSnapshot>("app_state"),
+  setMcp: (enabled: boolean, port: number, newToken = false) =>
+    invoke<T.McpInfo>("set_mcp", { enabled, port, newToken }),
+  setRecording: (enabled: boolean) => invoke<void>("set_recording", { enabled }),
 
-export function sendRequest(request: Request, vars: Record<string, string> = {}) {
-  return invoke<Response>("send_request", { request, vars });
-}
+  openWorkspace: (path: string) => invoke<T.WorkspaceInfo>("open_workspace", { path }),
+  createWorkspace: (path: string, name: string) =>
+    invoke<T.WorkspaceInfo>("create_workspace", { path, name }),
+  closeWorkspace: () => invoke<void>("close_workspace"),
+  forgetWorkspace: (path: string) => invoke<string[]>("forget_workspace", { path }),
 
-export function loadRequest(path: string) {
-  return invoke<Request>("load_request", { path });
-}
+  tree: () => invoke<T.TreeNode[]>("tree"),
+  readRequest: (path: string) => invoke<T.Request>("read_request", { path }),
+  saveRequest: (path: string, request: T.Request) => invoke<void>("save_request", { path, request }),
+  createRequest: (folder: string, request: T.Request) =>
+    invoke<string>("create_request", { folder, request }),
+  createFolder: (parent: string, name: string) => invoke<string>("create_folder", { parent, name }),
+  renameItem: (path: string, name: string) => invoke<string>("rename_item", { path, name }),
+  deleteItem: (path: string) => invoke<void>("delete_item", { path }),
+  folderConfig: (path: string) => invoke<T.FolderConfig>("folder_config", { path }),
+  saveFolderConfig: (path: string, config: T.FolderConfig) =>
+    invoke<void>("save_folder_config", { path, config }),
+  importPostman: (file: string, into: string) => invoke<T.ImportReport>("import_postman", { file, into }),
+  saveExample: (path: string, example: T.Example) => invoke<T.Request>("save_example", { path, example }),
 
-export function saveRequest(path: string, request: Request) {
-  return invoke<void>("save_request", { path, request });
-}
+  listEnvironments: () => invoke<string[]>("list_environments"),
+  readEnvironment: (name: string) => invoke<T.Environment>("read_environment", { name }),
+  saveEnvironment: (environment: T.Environment) => invoke<void>("save_environment", { environment }),
+  deleteEnvironment: (name: string) => invoke<void>("delete_environment", { name }),
+  setActiveEnvironment: (name: string | null) => invoke<void>("set_active_environment", { name }),
 
-export async function pickFileToOpen(): Promise<string | null> {
-  const picked = await open({ multiple: false, directory: false, filters: FILTERS });
+  sendRequest: (path: string | null, request: T.Request) =>
+    invoke<T.SendOutcome>("send_request", { path, request }),
+  runCollection: (target: string, environment: string | null) =>
+    invoke<T.RunReport>("run_collection", { target, environment }),
+
+  mockStatus: () => invoke<T.MockStatus>("mock_status"),
+  startMock: (port: number | null) => invoke<T.MockStatus>("start_mock", { port }),
+  stopMock: () => invoke<T.MockStatus>("stop_mock"),
+  webhookStatus: () => invoke<T.WebhookStatus>("webhook_status"),
+  startWebhook: (port: number | null) => invoke<T.WebhookStatus>("start_webhook", { port }),
+  stopWebhook: () => invoke<T.WebhookStatus>("stop_webhook"),
+  webhookEvents: () => invoke<T.WebhookEvent[]>("webhook_events"),
+  clearWebhookEvents: () => invoke<void>("clear_webhook_events"),
+  monitors: () => invoke<T.MonitorState[]>("monitors"),
+  saveMonitor: (config: T.MonitorConfig) => invoke<T.MonitorState[]>("save_monitor", { config }),
+  deleteMonitor: (name: string) => invoke<T.MonitorState[]>("delete_monitor", { name }),
+  runMonitor: (name: string) => invoke<T.MonitorResult>("run_monitor", { name }),
+
+  history: (limit = 200) => invoke<T.HistoryEntry[]>("history", { limit }),
+  historyItem: (id: number) => invoke<T.SendOutcome>("history_item", { id }),
+  clearHistory: () => invoke<void>("clear_history"),
+};
+
+export async function pickFolder(title: string): Promise<string | null> {
+  const picked = await open({ directory: true, multiple: false, title });
   return typeof picked === "string" ? picked : null;
 }
 
-export function pickFileToSave(suggestedName: string): Promise<string | null> {
-  return save({ defaultPath: suggestedName, filters: FILTERS });
+export async function pickJson(title: string): Promise<string | null> {
+  const picked = await open({
+    multiple: false,
+    directory: false,
+    title,
+    filters: [{ name: "JSON", extensions: ["json"] }],
+  });
+  return typeof picked === "string" ? picked : null;
 }
+
+export async function pickAnyFile(title: string): Promise<string | null> {
+  const picked = await open({ multiple: false, directory: false, title });
+  return typeof picked === "string" ? picked : null;
+}
+
+export { save as saveDialog };

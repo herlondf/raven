@@ -1,13 +1,24 @@
-// Espelha os tipos do raven-core (crates/raven-core/src/model.rs e http.rs).
+// Espelha os tipos do raven-core (crates/raven-core/src).
+
+export type PartValue = string | { file: string };
 
 export interface Body {
   json?: string;
   text?: string;
+  form?: Record<string, string>;
+  multipart?: Record<string, PartValue>;
 }
 
 export interface Scripts {
   pre?: string;
   post?: string;
+}
+
+export interface Example {
+  name: string;
+  status: number;
+  headers?: Record<string, string>;
+  body: string;
 }
 
 export interface Request {
@@ -17,6 +28,7 @@ export interface Request {
   headers: Record<string, string>;
   body?: Body;
   scripts?: Scripts;
+  examples?: Example[];
 }
 
 export interface Header {
@@ -33,11 +45,210 @@ export interface Response {
   elapsed_ms: number;
 }
 
+export interface TestResult {
+  name: string;
+  passed: boolean;
+  error: string | null;
+}
+
+export interface SentRequest {
+  method: string;
+  url: string;
+  headers: Record<string, string>;
+  body: string | null;
+}
+
+export interface SendOutcome {
+  path: string | null;
+  name: string;
+  environment: string | null;
+  sent: SentRequest | null;
+  response: Response | null;
+  error: string | null;
+  tests: TestResult[];
+  logs: string[];
+}
+
+export type TreeNode =
+  | { kind: "folder"; name: string; path: string; children: TreeNode[] }
+  | { kind: "request"; name: string; method: string; path: string };
+
+export interface WorkspaceInfo {
+  root: string;
+  name: string;
+  environments: string[];
+  active_environment: string | null;
+}
+
+export interface EnvVar {
+  key: string;
+  value: string;
+  secret: boolean;
+}
+
+export interface Environment {
+  name: string;
+  variables: EnvVar[];
+}
+
+export interface FolderConfig {
+  name?: string | null;
+  variables?: Record<string, string>;
+  headers?: Record<string, string>;
+  scripts?: Scripts | null;
+}
+
+export interface RunItem {
+  path: string;
+  name: string;
+  method: string;
+  status: number | null;
+  elapsed_ms: number | null;
+  error: string | null;
+  tests: TestResult[];
+  passed: boolean;
+}
+
+export interface RunReport {
+  target: string;
+  environment: string | null;
+  items: RunItem[];
+  requests: number;
+  failed_requests: number;
+  tests: number;
+  failed_tests: number;
+  duration_ms: number;
+  passed: boolean;
+}
+
+export interface MockRoute {
+  method: string;
+  pattern: string;
+  path: string;
+  examples: string[];
+}
+
+export interface MockStatus {
+  running: boolean;
+  port: number | null;
+  url: string | null;
+  routes: MockRoute[];
+}
+
+export interface MockHit {
+  ts: number;
+  method: string;
+  path: string;
+  status: number;
+  matched: string | null;
+  example: string | null;
+}
+
+export interface WebhookStatus {
+  running: boolean;
+  port: number | null;
+  url: string | null;
+}
+
+export interface WebhookEvent {
+  id: number;
+  ts: number;
+  method: string;
+  path: string;
+  query: string | null;
+  headers: Header[];
+  body: string;
+  size: number;
+}
+
+export interface MonitorConfig {
+  name: string;
+  target: string;
+  environment?: string | null;
+  interval_secs: number;
+  enabled: boolean;
+}
+
+export interface MonitorResult {
+  monitor: string;
+  ts: number;
+  passed: boolean;
+  requests: number;
+  failed_requests: number;
+  failed_tests: number;
+  duration_ms: number;
+  summary: string | null;
+  error: string | null;
+}
+
+export interface MonitorState {
+  config: MonitorConfig;
+  running: boolean;
+  results: MonitorResult[];
+}
+
+export interface HistoryEntry {
+  id: number;
+  ts: number;
+  path: string | null;
+  name: string;
+  method: string;
+  url: string;
+  status: number | null;
+  elapsed_ms: number | null;
+  error: string | null;
+  passed: boolean;
+}
+
+export interface ImportReport {
+  kind: "collection" | "environment";
+  name: string;
+  target: string;
+  requests: number;
+  folders: number;
+  variables: number;
+  warnings: string[];
+}
+
+export interface McpInfo {
+  enabled: boolean;
+  running: boolean;
+  port: number;
+  url: string | null;
+  token: string;
+  error: string | null;
+}
+
+export interface AppSnapshot {
+  workspace: WorkspaceInfo | null;
+  recent: string[];
+  recording: boolean;
+  mcp: McpInfo;
+}
+
+export type RavenEvent =
+  | { type: "workspace_opened"; info: WorkspaceInfo }
+  | { type: "workspace_closed" }
+  | { type: "tree_changed" }
+  | { type: "environments_changed"; name: string | null }
+  | { type: "active_environment"; name: string | null }
+  | { type: "open_request"; path: string }
+  | { type: "request_sent"; outcome: SendOutcome }
+  | { type: "run_started"; target: string; total: number }
+  | { type: "run_progress"; item: RunItem; done: number; total: number }
+  | { type: "run_finished"; report: RunReport }
+  | { type: "mock"; status: MockStatus }
+  | { type: "mock_hit"; hit: MockHit }
+  | { type: "webhook"; status: WebhookStatus }
+  | { type: "webhook_received"; event: WebhookEvent }
+  | { type: "monitor_result"; result: MonitorResult }
+  | { type: "recording_mode"; enabled: boolean };
+
 export interface Row {
   key: string;
   value: string;
 }
 
-export type BodyMode = "none" | "json" | "text";
+export type BodyMode = "none" | "json" | "text" | "form" | "multipart";
 
 export const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];

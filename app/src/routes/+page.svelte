@@ -1,427 +1,265 @@
 <script lang="ts">
-  import KeyValueEditor from "$lib/components/KeyValueEditor.svelte";
-  import ResponseView from "$lib/components/ResponseView.svelte";
-  import {
-    loadRequest,
-    pickFileToOpen,
-    pickFileToSave,
-    saveRequest,
-    sendRequest,
-  } from "$lib/api";
-  import { baseName, fileNameFor, prettyJson } from "$lib/format";
-  import { METHODS, type BodyMode, type Request, type Response, type Row, type Scripts } from "$lib/types";
+  import { onMount } from "svelte";
+  import Icon from "$lib/components/Icon.svelte";
+  import Modal from "$lib/components/Modal.svelte";
+  import RequestEditor from "$lib/components/RequestEditor.svelte";
+  import Sidebar from "$lib/components/Sidebar.svelte";
+  import TabBar from "$lib/components/TabBar.svelte";
+  import Toasts from "$lib/components/Toasts.svelte";
+  import EnvironmentsView from "$lib/views/EnvironmentsView.svelte";
+  import FolderView from "$lib/views/FolderView.svelte";
+  import HistoryView from "$lib/views/HistoryView.svelte";
+  import MockView from "$lib/views/MockView.svelte";
+  import MonitorsView from "$lib/views/MonitorsView.svelte";
+  import RunnerView from "$lib/views/RunnerView.svelte";
+  import SettingsView from "$lib/views/SettingsView.svelte";
+  import WebhookView from "$lib/views/WebhookView.svelte";
+  import Welcome from "$lib/views/Welcome.svelte";
+  import { store, isDirty, type View } from "$lib/store.svelte";
 
-  // Requisição em edição
-  let name = $state("Nova requisição");
-  let method = $state("GET");
-  let url = $state("");
-  let headers = $state<Row[]>([]);
-  let bodyMode = $state<BodyMode>("none");
-  let bodyText = $state("");
-  let scripts: Scripts | undefined; // vem do arquivo e volta igual (fase 5)
+  const NAV: [View, string, string][] = [
+    ["requests", "requests", "Requisições"],
+    ["environments", "environments", "Ambientes"],
+    ["runner", "runner", "Runner"],
+    ["mock", "mock", "Mock server"],
+    ["webhook", "webhook", "Webhooks"],
+    ["monitors", "monitors", "Monitors"],
+    ["history", "history", "Histórico"],
+    ["settings", "settings", "Ajustes"],
+  ];
 
-  // Arquivo
-  let path = $state<string | null>(null);
-  let savedSnapshot = $state(JSON.stringify(currentRequest()));
-  let fileError = $state<string | null>(null);
+  onMount(() => {
+    store.init();
+  });
 
-  // Resposta
-  let response = $state<Response | null>(null);
-  let sendError = $state<string | null>(null);
-  let sending = $state(false);
+  const tab = $derived(store.activeTab);
 
-  let tab = $state<"headers" | "body">("headers");
+  $effect(() => {
+    document.body.classList.toggle("recording", store.recording);
+  });
 
-  const dirty = $derived(JSON.stringify(currentRequest()) !== savedSnapshot);
-  const headerCount = $derived(headers.filter((h) => h.key.trim()).length);
-  const methodVar = $derived(
-    ["get", "post", "put", "patch", "delete"].includes(method.toLowerCase())
-      ? `var(--${method.toLowerCase()})`
-      : "var(--other)",
-  );
-
-  function currentRequest(): Request {
-    const req: Request = {
-      name,
-      method,
-      url,
-      headers: Object.fromEntries(
-        headers.filter((h) => h.key.trim()).map((h) => [h.key.trim(), h.value]),
-      ),
-    };
-    if (bodyMode === "json") req.body = { json: bodyText };
-    if (bodyMode === "text") req.body = { text: bodyText };
-    if (scripts) req.scripts = scripts;
-    return req;
-  }
-
-  function applyRequest(req: Request) {
-    name = req.name;
-    method = req.method.toUpperCase();
-    url = req.url;
-    headers = Object.entries(req.headers ?? {}).map(([key, value]) => ({ key, value }));
-    if (req.body?.json != null) {
-      bodyMode = "json";
-      bodyText = req.body.json;
-    } else if (req.body?.text != null) {
-      bodyMode = "text";
-      bodyText = req.body.text;
-    } else {
-      bodyMode = "none";
-      bodyText = "";
-    }
-    scripts = req.scripts;
-    response = null;
-    sendError = null;
-  }
-
-  async function send() {
-    if (sending || !url.trim()) return;
-    sending = true;
-    sendError = null;
-    try {
-      response = await sendRequest(currentRequest());
-    } catch (e) {
-      response = null;
-      sendError = String(e);
-    } finally {
-      sending = false;
-    }
-  }
-
-  async function open() {
-    if (dirty && !confirm("Há alterações não salvas. Abrir outro arquivo mesmo assim?")) return;
-    fileError = null;
-    const picked = await pickFileToOpen();
-    if (!picked) return;
-    try {
-      applyRequest(await loadRequest(picked));
-      path = picked;
-      savedSnapshot = JSON.stringify(currentRequest());
-    } catch (e) {
-      fileError = String(e);
-    }
-  }
-
-  async function save(asNew = false) {
-    fileError = null;
-    const target = !path || asNew ? await pickFileToSave(fileNameFor(name)) : path;
-    if (!target) return;
-    try {
-      const req = currentRequest();
-      await saveRequest(target, req);
-      path = target;
-      savedSnapshot = JSON.stringify(req);
-    } catch (e) {
-      fileError = String(e);
-    }
-  }
-
-  function newRequest() {
-    if (dirty && !confirm("Há alterações não salvas. Descartar?")) return;
-    applyRequest({ name: "Nova requisição", method: "GET", url: "", headers: {} });
-    path = null;
-    fileError = null;
-    savedSnapshot = JSON.stringify(currentRequest());
-  }
-
-  function formatBody() {
-    bodyText = prettyJson(bodyText);
-  }
+  $effect(() => {
+    const t = store.activeTab;
+    const ws = store.workspace?.name;
+    document.title = [t ? `${isDirty(t) ? "• " : ""}${t.name}` : null, ws, "Raven"].filter(Boolean).join(" — ");
+  });
 
   function onKeydown(e: KeyboardEvent) {
+    if (store.dialog) return;
     const mod = e.ctrlKey || e.metaKey;
     if (!mod) return;
     const key = e.key.toLowerCase();
-    if (key === "enter") send();
-    else if (key === "s") save(e.shiftKey);
-    else if (key === "o") open();
-    else if (key === "n") newRequest();
+    const t = store.activeTab;
+    if (key === "enter" && t) store.send(t);
+    else if (key === "s" && t) {
+      if (t.path) store.saveTab(t);
+      else document.querySelector<HTMLButtonElement>('[data-testid="save-button"]')?.click();
+    } else if (key === "t" || key === "n") store.newScratch();
+    else if (key === "w" && t) store.closeTab(t.id);
+    else if (/^[1-8]$/.test(key) && store.workspace) store.view = NAV[Number(key) - 1][0];
     else return;
     e.preventDefault();
   }
-
-  $effect(() => {
-    document.title = `${dirty ? "• " : ""}${path ? baseName(path) : name} — Raven`;
-  });
 </script>
 
 <svelte:window onkeydown={onKeydown} />
 
-<div class="app">
-  <header class="top">
-    <input
-      class="name"
-      bind:value={name}
-      spellcheck="false"
-      aria-label="Nome da requisição"
-      data-testid="request-name"
-    />
-    <span class="path" title={path ?? ""} data-testid="file-path">
-      {#if path}{baseName(path)}{:else}não salvo{/if}{#if dirty}<span class="dot" title="Alterações não salvas"> •</span>{/if}
-    </span>
-    <span class="spacer"></span>
-    <button class="btn" onclick={newRequest} title="Ctrl+N" data-testid="new-button">Nova</button>
-    <button class="btn" onclick={open} title="Ctrl+O" data-testid="open-button">Abrir</button>
-    <button class="btn" onclick={() => save()} title="Ctrl+S (Ctrl+Shift+S salva como)" data-testid="save-button">
-      Salvar
-    </button>
-  </header>
+{#if !store.ready}
+  <div class="loading">Raven</div>
+{:else if !store.workspace && store.tabs.length === 0}
+  <Welcome />
+{:else}
+  <div class="app" class:no-ws={!store.workspace}>
+    {#if store.workspace}
+      <nav class="rail" aria-label="Seções">
+        {#each NAV as [view, icon, label] (view)}
+          <button
+            class:active={store.view === view || (view === "requests" && store.view === "folder")}
+            onclick={() => (store.view = view)}
+            title="{label} (Ctrl+{NAV.findIndex((n) => n[0] === view) + 1})"
+            aria-label={label}
+            data-testid="nav-{view}"
+          >
+            <Icon name={icon} />
+            {#if view === "mock" && store.mock?.running}<span class="live"></span>{/if}
+            {#if view === "webhook" && store.webhook?.running}<span class="live"></span>{/if}
+          </button>
+        {/each}
+      </nav>
+      <Sidebar />
+    {/if}
 
-  {#if fileError}
-    <div class="file-error" role="alert" data-testid="file-error">
-      {fileError}
-      <button onclick={() => (fileError = null)} aria-label="Fechar">×</button>
-    </div>
-  {/if}
-
-  <form
-    class="line"
-    onsubmit={(e) => {
-      e.preventDefault();
-      send();
-    }}
-  >
-    <select
-      class="field method"
-      style:color={methodVar}
-      bind:value={method}
-      aria-label="Método"
-      data-testid="method-select"
-    >
-      {#each METHODS as m (m)}<option value={m}>{m}</option>{/each}
-    </select>
-    <input
-      class="field mono url"
-      bind:value={url}
-      placeholder="https://api.exemplo.com/recurso  ou  {'{{base_url}}'}/recurso"
-      spellcheck="false"
-      autocomplete="off"
-      aria-label="URL"
-      data-testid="url-input"
-    />
-    <button class="btn primary send" type="submit" disabled={sending || !url.trim()} data-testid="send-button">
-      {sending ? "Enviando…" : "Enviar"}
-    </button>
-  </form>
-
-  <main class="split">
-    <section class="request">
-      <div class="tabs" role="tablist">
-        <button role="tab" aria-selected={tab === "headers"} onclick={() => (tab = "headers")} data-testid="tab-headers">
-          Headers{#if headerCount}<span class="count">{headerCount}</span>{/if}
-        </button>
-        <button role="tab" aria-selected={tab === "body"} onclick={() => (tab = "body")} data-testid="tab-body">
-          Corpo{#if bodyMode !== "none"}<span class="count">{bodyMode === "json" ? "JSON" : "texto"}</span>{/if}
-        </button>
-      </div>
-
-      {#if tab === "headers"}
-        <KeyValueEditor bind:rows={headers} testid="header" />
-      {:else}
-        <div class="body-editor">
-          <div class="body-bar">
-            <div class="segmented" role="radiogroup" aria-label="Tipo do corpo">
-              {#each [["none", "Nenhum"], ["json", "JSON"], ["text", "Texto"]] as [value, label] (value)}
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={bodyMode === value}
-                  onclick={() => (bodyMode = value as BodyMode)}
-                  data-testid="body-mode-{value}">{label}</button
-                >
-              {/each}
-            </div>
-            {#if bodyMode === "json"}
-              <button class="btn" onclick={formatBody} data-testid="body-format">Formatar</button>
-            {/if}
+    <main class="main">
+      {#if store.view === "requests" || !store.workspace}
+        <TabBar />
+        {#if tab}
+          {#key tab.id}
+            <RequestEditor {tab} />
+          {/key}
+        {:else}
+          <div class="empty-main">
+            <p>Abra uma requisição na lateral ou crie uma nova.</p>
+            <p class="muted"><kbd>Ctrl</kbd> + <kbd>T</kbd> nova avulsa · <kbd>Ctrl</kbd> + <kbd>Enter</kbd> envia · <kbd>Ctrl</kbd> + <kbd>S</kbd> salva</p>
           </div>
-          {#if bodyMode === "none"}
-            <p class="empty">Esta requisição não envia corpo.</p>
-          {:else}
-            <textarea
-              class="mono"
-              bind:value={bodyText}
-              spellcheck="false"
-              placeholder={bodyMode === "json" ? '{ "name": "Ana" }' : ""}
-              aria-label="Corpo da requisição"
-              data-testid="body-input"
-            ></textarea>
-          {/if}
-        </div>
+        {/if}
+      {:else if store.view === "environments"}
+        <EnvironmentsView />
+      {:else if store.view === "folder"}
+        {#key store.folderPath}<FolderView />{/key}
+      {:else if store.view === "runner"}
+        <RunnerView />
+      {:else if store.view === "mock"}
+        <MockView />
+      {:else if store.view === "webhook"}
+        <WebhookView />
+      {:else if store.view === "monitors"}
+        <MonitorsView />
+      {:else if store.view === "history"}
+        <HistoryView />
+      {:else if store.view === "settings"}
+        <SettingsView />
       {/if}
-    </section>
+    </main>
 
-    <ResponseView {response} error={sendError} {sending} />
-  </main>
-</div>
+    <footer class="status" data-testid="statusbar">
+      {#if store.workspace}
+        <span data-testid="status-env">ambiente: <strong>{store.activeEnv ?? "nenhum"}</strong></span>
+        {#if store.mock?.running}<span class="on" data-testid="status-mock">mock :{store.mock.port}</span>{/if}
+        {#if store.webhook?.running}<span class="on" data-testid="status-webhook">webhook :{store.webhook.port}</span>{/if}
+        {#if store.monitors.some((m) => m.running)}<span>{store.monitors.filter((m) => m.running).length} monitor(es)</span>{/if}
+      {:else}
+        <span>sem workspace</span>
+      {/if}
+      <span class="spacer"></span>
+      {#if store.aiActivity}<span class="ai" data-testid="status-ai">IA {store.aiActivity.text}</span>{/if}
+      {#if store.mcp?.running}<span class="on" data-testid="status-mcp">MCP ligado</span>{/if}
+      {#if store.recording}<span class="rec" data-testid="status-recording">● gravando</span>{/if}
+    </footer>
+  </div>
+{/if}
+
+<Modal />
+<Toasts />
 
 <style>
+  .loading {
+    height: 100vh;
+    display: grid;
+    place-items: center;
+    color: var(--muted);
+    font-weight: 600;
+  }
+
   .app {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: 48px 260px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) 26px;
     height: 100vh;
   }
 
-  .top {
+  .app.no-ws {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rail {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 8px 0;
+    background: var(--rail);
+    border-right: 1px solid var(--border);
+  }
+
+  .rail button {
+    position: relative;
+    width: 36px;
+    height: 36px;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    color: var(--muted);
+  }
+
+  .rail button:hover {
+    color: var(--text);
+    background: var(--surface-2);
+  }
+
+  .rail button.active {
+    color: var(--accent);
+    background: var(--surface-2);
+  }
+
+  .live {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--ok);
+  }
+
+  .main {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    background: var(--surface);
+  }
+
+  .empty-main {
+    flex: 1;
+    display: grid;
+    place-content: center;
+    text-align: center;
+    color: var(--text);
+  }
+
+  .status {
+    grid-column: 1 / -1;
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 8px 12px;
-    border-bottom: 1px solid var(--border);
-  }
-
-  .name {
-    border: 1px solid transparent;
-    border-radius: var(--radius);
-    background: none;
-    font-weight: 600;
-    font-size: 15px;
-    padding: 4px 6px;
-    min-width: 0;
-    width: 28ch;
-  }
-
-  .name:hover,
-  .name:focus {
-    border-color: var(--border);
-  }
-
-  .path {
+    gap: 16px;
+    padding: 0 12px;
+    font-size: 12px;
     color: var(--muted);
-    font-size: 13px;
-    white-space: nowrap;
+    background: var(--rail);
+    border-top: 1px solid var(--border);
+  }
+
+  .status .on::before {
+    content: "●";
+    color: var(--ok);
+    margin-right: 4px;
+  }
+
+  .status .ai {
+    color: var(--accent);
+    max-width: 40ch;
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
-  .dot {
-    color: var(--accent);
+  .status .rec {
+    color: var(--danger);
+    font-weight: 600;
   }
 
   .spacer {
     flex: 1;
   }
 
-  .file-error {
-    display: flex;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 8px 12px;
-    color: var(--danger);
-    border-bottom: 1px solid var(--border);
-    font-size: 13px;
-  }
-
-  .file-error button {
-    border: 0;
-    background: none;
-    color: inherit;
-    font-size: 16px;
-  }
-
-  .line {
-    display: flex;
-    gap: 8px;
-    padding: 12px;
-  }
-
-  .method {
-    font-weight: 600;
-    width: 110px;
-  }
-
-  .method option {
-    color: var(--text);
-  }
-
-  .url {
-    flex: 1;
-  }
-
-  .send {
-    min-width: 96px;
-  }
-
-  .split {
-    flex: 1;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    min-height: 0;
-    border-top: 1px solid var(--border);
-  }
-
-  @media (max-width: 900px) {
-    .split {
-      grid-template-columns: 1fr;
-      grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
-    }
-    .request {
-      border-right: 0;
-      border-bottom: 1px solid var(--border);
-    }
-  }
-
-  .request {
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    overflow: auto;
-    border-right: 1px solid var(--border);
-  }
-
-  .body-editor {
-    display: flex;
-    flex-direction: column;
-    flex: 1;
-    min-height: 0;
-    padding: 12px;
-    gap: 10px;
-  }
-
-  .body-bar {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-  }
-
-  .segmented {
-    display: inline-flex;
+  kbd {
+    font-family: var(--mono);
+    font-size: 12px;
+    padding: 1px 5px;
     border: 1px solid var(--border);
-    border-radius: var(--radius);
-    overflow: hidden;
-  }
-
-  .segmented button {
-    border: 0;
-    background: var(--surface);
-    padding: 5px 12px;
-    color: var(--muted);
-  }
-
-  .segmented button + button {
-    border-left: 1px solid var(--border);
-  }
-
-  .segmented button[aria-checked="true"] {
+    border-radius: 4px;
     background: var(--surface-2);
-    color: var(--text);
-    font-weight: 600;
-  }
-
-  textarea {
-    flex: 1;
-    min-height: 160px;
-    resize: none;
-    padding: 10px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--surface);
-    line-height: 1.5;
-    tab-size: 2;
-  }
-
-  .empty {
-    color: var(--muted);
   }
 </style>

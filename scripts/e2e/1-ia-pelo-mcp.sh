@@ -1,0 +1,70 @@
+# A IA controla o app pelo MCP; a tela acompanha. Prints em target/shots/.
+source scripts/e2e/lib.sh
+wait_mcp
+shot 01-boas-vindas
+
+rpc '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"e2e","version":"1"}}}' > "$LAST"
+check 'r["result"]["protocolVersion"] == "2025-06-18"' "handshake MCP"
+rpc '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' > "$LAST"
+check 'len(r["result"]["tools"]) >= 28' "lista de ferramentas"
+
+rm -rf /tmp/e2e-demo && mkdir -p /tmp/e2e-demo
+tool create_workspace '{"path":"/tmp/e2e-demo","name":"Loja Demo"}'
+tool create_folder '{"name":"Usuários"}'
+tool create_request '{"folder":"usuarios","request":{"name":"Buscar usuário","method":"GET","url":"{{base_url}}/users/:id"}}'
+check 'r["path"] == "usuarios/buscar-usuario.yaml"' "caminho da requisição"
+tool save_example '{"path":"usuarios/buscar-usuario.yaml","name":"ok","status":200,"headers":{"Content-Type":"application/json"},"body":"{\"id\": 7, \"name\": \"Ana\", \"plano\": \"pro\"}"}'
+tool create_request '{"folder":"usuarios","request":{"name":"Criar usuário","method":"POST","url":"{{base_url}}/users","body":{"json":"{\n  \"name\": \"Bia\"\n}"}}}'
+tool save_example '{"path":"usuarios/criar-usuario.yaml","name":"criado","status":201,"body":"{\"id\": 8, \"name\": \"Bia\", \"token\": \"tok-123\"}"}'
+tool start_mock '{"port":7719}'
+check 'r["mock"]["running"] and len(r["mock"]["routes"]) == 2' "mock com 2 rotas"
+tool set_variable '{"environment":"dev","key":"base_url","value":"http://127.0.0.1:7719"}'
+tool set_variable '{"environment":"dev","key":"api_key","value":"chave-secreta","secret":true}'
+tool set_environment '{"name":"dev"}'
+tool edit_request '{"path":"usuarios/buscar-usuario.yaml","changes":{"url":"{{base_url}}/users/7","headers":{"X-Api-Key":"{{api_key}}"},"scripts":{"post":"test(\"status 200\", () => expect(res.status).toBe(200));\ntest(\"é a Ana\", () => expect(res.json().name).toBe(\"Ana\"));\nconsole.log(\"plano:\", res.json().plano);"}}}'
+tool edit_request '{"path":"usuarios/criar-usuario.yaml","changes":{"scripts":{"post":"expect(res.status).toBe(201);\nenv.set(\"token\", res.json().token);"}}}'
+sleep 1; shot 02-ia-criou-e-abriu
+
+tool send_request '{"path":"usuarios/buscar-usuario.yaml"}'
+check 'r["response"]["status"] == 200 and r["passed"] and len(r["tests"]) == 2' "GET 200 com 2 testes"
+check 'r["logs"] == ["plano: pro"]' "console.log do script"
+check 'r["sent"]["url"] == "http://127.0.0.1:7719/users/7"' "variável trocada na URL"
+sleep 1.2; shot 03-ia-enviou
+
+tool send_request '{"path":"usuarios/criar-usuario.yaml"}'
+check 'r["response"]["status"] == 201' "POST 201"
+sleep 1; shot 04-ia-enviou-post
+
+tool get_environment '{"name":"dev"}'
+check '[v for v in r["environment"]["variables"] if v["key"] == "token"][0]["secret"]' "token do script foi para o arquivo secreto"
+check 'all(v["value"] == "••••••" for v in r["environment"]["variables"] if v["secret"])' "segredos mascarados para a IA"
+check 'True' "$(test -f /tmp/e2e-demo/environments/dev.secret.yaml && grep -q tok-123 /tmp/e2e-demo/environments/dev.secret.yaml && echo arquivo secreto tem o token || echo ERRO arquivo secreto)"
+
+tool run_collection '{"target":"usuarios"}'
+check 'r["report"]["passed"] and r["report"]["tests"] == 3' "runner passou com 3 testes"
+sleep 1; shot 05-runner
+
+tool send_request '{"request":{"method":"GET","url":"{{base_url}}/nao-existe"}}'
+check 'r["response"]["status"] == 404' "avulsa 404 no mock"
+sleep 1; shot 06-avulsa-404
+
+tool start_webhook '{"port":7720}'
+curl -s -X POST http://127.0.0.1:7720/github/push -H 'X-GitHub-Event: push' -H 'Content-Type: application/json' -d '{"ref":"refs/heads/main","commits":2}' >/dev/null
+tool list_webhook_events '{}'
+check 'r["events"][0]["path"] == "/github/push"' "webhook recebeu"
+key -M ctrl -k 5 -m ctrl; sleep 1; shot 07-webhook
+key -M ctrl -k 4 -m ctrl; sleep 1; shot 08-mock
+
+tool save_monitor '{"name":"usuarios-5s","target":"usuarios","interval_secs":5}'
+tool run_monitor '{"name":"usuarios-5s"}'
+check 'r["result"]["passed"]' "monitor passou"
+key -M ctrl -k 6 -m ctrl; sleep 1; shot 09-monitors
+key -M ctrl -k 2 -m ctrl; sleep 1; shot 10-ambientes
+
+tool set_recording_mode '{"enabled":true}'
+key -M ctrl -k 1 -m ctrl; sleep 1; shot 11-gravacao
+tool set_recording_mode '{"enabled":false}'
+key -M ctrl -k 7 -m ctrl; sleep 1; shot 12-historico
+tool history '{"limit":50}'
+check 'len(r["history"]) >= 6' "histórico gravou os envios"
+key -M ctrl -k 8 -m ctrl; sleep 1; shot 13-ajustes

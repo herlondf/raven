@@ -15,7 +15,9 @@ mkdir -p target/shots
 
 cage -s -- "$bin" > target/shots/app.log 2>&1 &
 cage_pid=$!
-trap 'kill $cage_pid 2>/dev/null || true' EXIT
+# Ao sair, fecha o compositor (e o app junto) e espera, para a próxima execução
+# achar as portas livres.
+trap 'kill $cage_pid 2>/dev/null || true; wait $cage_pid 2>/dev/null || true; pkill -f "^$bin" 2>/dev/null || true; sleep 0.5' EXIT
 for _ in $(seq 1 50); do
     sock=$(ls "$XDG_RUNTIME_DIR" 2>/dev/null | grep -E '^wayland-[0-9]+$' | head -1 || true)
     [[ -n "$sock" ]] && break
@@ -27,4 +29,6 @@ shot() { grim "target/shots/$1.png"; }
 key() { wtype "$@"; sleep 0.3; }
 export -f shot key
 sleep "${RAVEN_BOOT_WAIT:-4}"
+# O primeiro evento do teclado virtual só dá foco à janela: aquece com um Shift.
+wtype -k Shift_L; sleep 0.3
 bash "$script"

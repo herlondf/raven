@@ -1,44 +1,548 @@
-//! Casca do app: expõe o raven-core para a tela por meio de commands.
+//! Casca do app: expõe a Session do raven-core para a tela por commands,
+//! repassa os eventos da Session para a tela e cuida do servidor MCP.
 
-use std::collections::HashMap;
+mod settings;
+
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 
-use raven_core::Request;
-use raven_core::http::Response;
+use raven_core::mock::MockStatus;
+use raven_core::monitor::{MonitorConfig, MonitorResult, MonitorState};
+use raven_core::postman::ImportReport;
+use raven_core::webhook::{WebhookEvent, WebhookStatus};
+use raven_core::workspace::Node;
+use raven_core::{
+    Environment, Event, Example, FolderConfig, Request, RunReport, SendOutcome, Session,
+    WorkspaceInfo,
+};
+use raven_mcp::McpServer;
+use serde::Serialize;
+use settings::Settings;
+use tauri::{AppHandle, Emitter, Manager, State};
+use tauri_plugin_notification::NotificationExt;
 
-/// Erros chegam à tela como texto.
 type CmdResult<T> = Result<T, String>;
+
+fn err(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+
+struct AppState {
+    session: Arc<Session>,
+    settings: Mutex<Settings>,
+    settings_path: PathBuf,
+    mcp: tokio::sync::Mutex<Option<McpServer>>,
+    mcp_token: Mutex<String>,
+    mcp_file: PathBuf,
+}
+
+#[derive(Serialize)]
+struct McpInfo {
+    enabled: bool,
+    running: bool,
+    port: u16,
+    url: Option<String>,
+    token: String,
+    error: Option<String>,
+}
+
+#[derive(Serialize)]
+struct AppSnapshot {
+    workspace: Option<WorkspaceInfo>,
+    recent: Vec<PathBuf>,
+    recording: bool,
+    mcp: McpInfo,
+}
+
+impl AppState {
+    fn save_settings(&self) {
+        let s = self.settings.lock().unwrap().clone();
+        if let Err(e) = s.save(&self.settings_path) {
+            eprintln!("raven: não foi possível salvar as configurações: {e}");
+        }
+    }
+
+    async fn mcp_info(&self, error: Option<String>) -> McpInfo {
+        let (enabled, port) = {
+            let s = self.settings.lock().unwrap();
+            (s.mcp_enabled, s.mcp_port)
+        };
+        let mcp = self.mcp.lock().await;
+        McpInfo {
+            enabled,
+            running: mcp.is_some(),
+            port: mcp.as_ref().map(|m| m.port).unwrap_or(port),
+            url: mcp.as_ref().map(|m| m.url()),
+            token: self.mcp_token.lock().unwrap().clone(),
+            error,
+        }
+    }
+
+    /// Liga ou desliga o MCP conforme as configurações. Grava `mcp.json`
+    /// (url e token, só para o usuário) para scripts de gravação acharem.
+    async fn apply_mcp(&self) -> McpInfo {
+        let (enabled, port) = {
+            let s = self.settings.lock().unwrap();
+            (s.mcp_enabled, s.mcp_port)
+        };
+        let mut guard = self.mcp.lock().await;
+        if let Some(old) = guard.take() {
+            old.stop();
+        }
+        let _ = std::fs::remove_file(&self.mcp_file);
+        let mut error = None;
+        if enabled {
+            let token = self.mcp_token.lock().unwrap().clone();
+            match McpServer::start(self.session.clone(), port, token.clone()).await {
+                Ok(server) => {
+                    let info = serde_json::json!({ "url": server.url(), "token": token });
+                    if let Err(e) = settings::write_private(&self.mcp_file, &info.to_string()) {
+                        eprintln!(
+                            "raven: não foi possível gravar {}: {e}",
+                            self.mcp_file.display()
+                        );
+                    }
+                    *guard = Some(server);
+                }
+                Err(e) => error = Some(format!("não foi possível usar a porta {port}: {e}")),
+            }
+        }
+        drop(guard);
+        self.mcp_info(error).await
+    }
+
+    fn remember_workspace(&self, root: &std::path::Path) {
+        self.settings.lock().unwrap().remember(root);
+        self.save_settings();
+    }
+}
+
+// ---------- app ----------
+
+#[tauri::command]
+async fn app_state(state: State<'_, AppState>) -> CmdResult<AppSnapshot> {
+    let recent = state.settings.lock().unwrap().recent.clone();
+    Ok(AppSnapshot {
+        workspace: state.session.info(),
+        recent,
+        recording: state.session.recording(),
+        mcp: state.mcp_info(None).await,
+    })
+}
+
+#[tauri::command]
+async fn set_mcp(
+    state: State<'_, AppState>,
+    enabled: bool,
+    port: u16,
+    new_token: bool,
+) -> CmdResult<McpInfo> {
+    {
+        let mut s = state.settings.lock().unwrap();
+        s.mcp_enabled = enabled;
+        s.mcp_port = port;
+    }
+    state.save_settings();
+    if new_token {
+        *state.mcp_token.lock().unwrap() = raven_mcp::new_token();
+    }
+    Ok(state.apply_mcp().await)
+}
+
+#[tauri::command]
+fn set_recording(state: State<'_, AppState>, enabled: bool) {
+    state.session.set_recording(enabled);
+}
+
+// ---------- workspace ----------
+
+#[tauri::command]
+async fn open_workspace(state: State<'_, AppState>, path: PathBuf) -> CmdResult<WorkspaceInfo> {
+    let info = state.session.open_workspace(&path).map_err(err)?;
+    state.remember_workspace(&info.root);
+    Ok(info)
+}
+
+#[tauri::command]
+async fn create_workspace(
+    state: State<'_, AppState>,
+    path: PathBuf,
+    name: String,
+) -> CmdResult<WorkspaceInfo> {
+    std::fs::create_dir_all(&path).map_err(err)?;
+    let info = state.session.create_workspace(&path, &name).map_err(err)?;
+    state.remember_workspace(&info.root);
+    Ok(info)
+}
+
+#[tauri::command]
+fn close_workspace(state: State<'_, AppState>) {
+    state.session.close_workspace();
+    state.settings.lock().unwrap().last_workspace = None;
+    state.save_settings();
+}
+
+#[tauri::command]
+fn forget_workspace(state: State<'_, AppState>, path: PathBuf) -> Vec<PathBuf> {
+    let recent = {
+        let mut s = state.settings.lock().unwrap();
+        s.recent.retain(|p| p != &path);
+        s.recent.clone()
+    };
+    state.save_settings();
+    recent
+}
+
+#[tauri::command]
+fn tree(state: State<'_, AppState>) -> CmdResult<Vec<Node>> {
+    state.session.tree().map_err(err)
+}
+
+#[tauri::command]
+fn read_request(state: State<'_, AppState>, path: String) -> CmdResult<Request> {
+    state.session.read_request(&path).map_err(err)
+}
+
+#[tauri::command]
+fn save_request(state: State<'_, AppState>, path: String, request: Request) -> CmdResult<()> {
+    state.session.save_request(&path, &request).map_err(err)
+}
+
+#[tauri::command]
+fn create_request(
+    state: State<'_, AppState>,
+    folder: String,
+    request: Request,
+) -> CmdResult<String> {
+    state.session.create_request(&folder, &request).map_err(err)
+}
+
+#[tauri::command]
+fn create_folder(state: State<'_, AppState>, parent: String, name: String) -> CmdResult<String> {
+    state.session.create_folder(&parent, &name).map_err(err)
+}
+
+#[tauri::command]
+fn rename_item(state: State<'_, AppState>, path: String, name: String) -> CmdResult<String> {
+    state.session.rename(&path, &name).map_err(err)
+}
+
+#[tauri::command]
+fn delete_item(state: State<'_, AppState>, path: String) -> CmdResult<()> {
+    state.session.delete(&path).map_err(err)
+}
+
+#[tauri::command]
+fn folder_config(state: State<'_, AppState>, path: String) -> CmdResult<FolderConfig> {
+    state.session.folder_config(&path).map_err(err)
+}
+
+#[tauri::command]
+fn save_folder_config(
+    state: State<'_, AppState>,
+    path: String,
+    config: FolderConfig,
+) -> CmdResult<()> {
+    state
+        .session
+        .save_folder_config(&path, &config)
+        .map_err(err)
+}
+
+#[tauri::command]
+fn import_postman(
+    state: State<'_, AppState>,
+    file: PathBuf,
+    into: String,
+) -> CmdResult<ImportReport> {
+    state.session.import_postman(&file, &into).map_err(err)
+}
+
+#[tauri::command]
+fn save_example(state: State<'_, AppState>, path: String, example: Example) -> CmdResult<Request> {
+    state.session.save_example(&path, example).map_err(err)
+}
+
+// ---------- ambientes ----------
+
+#[tauri::command]
+fn list_environments(state: State<'_, AppState>) -> CmdResult<Vec<String>> {
+    state.session.environments().map_err(err)
+}
+
+#[tauri::command]
+fn read_environment(state: State<'_, AppState>, name: String) -> CmdResult<Environment> {
+    state.session.read_environment(&name).map_err(err)
+}
+
+#[tauri::command]
+fn save_environment(state: State<'_, AppState>, environment: Environment) -> CmdResult<()> {
+    state.session.save_environment(&environment).map_err(err)
+}
+
+#[tauri::command]
+fn delete_environment(state: State<'_, AppState>, name: String) -> CmdResult<()> {
+    state.session.delete_environment(&name).map_err(err)
+}
+
+#[tauri::command]
+fn set_active_environment(state: State<'_, AppState>, name: Option<String>) -> CmdResult<()> {
+    state
+        .session
+        .set_active_environment(name.as_deref())
+        .map_err(err)
+}
+
+// ---------- disparo ----------
 
 #[tauri::command]
 async fn send_request(
-    client: tauri::State<'_, reqwest::Client>,
+    state: State<'_, AppState>,
+    path: Option<String>,
     request: Request,
-    vars: HashMap<String, String>,
-) -> CmdResult<Response> {
-    raven_core::http::send(&client, &request, &vars)
-        .await
-        .map_err(|e| e.to_string())
+) -> CmdResult<SendOutcome> {
+    Ok(state.session.send(path.as_deref(), request).await)
 }
 
 #[tauri::command]
-fn load_request(path: PathBuf) -> CmdResult<Request> {
-    raven_core::file::load(&path).map_err(|e| e.to_string())
+async fn run_collection(
+    state: State<'_, AppState>,
+    target: String,
+    environment: Option<String>,
+) -> CmdResult<RunReport> {
+    state.session.run(&target, environment).await.map_err(err)
+}
+
+// ---------- mock, webhook, monitors ----------
+
+#[tauri::command]
+fn mock_status(state: State<'_, AppState>) -> CmdResult<MockStatus> {
+    state.session.mock_status().map_err(err)
 }
 
 #[tauri::command]
-fn save_request(path: PathBuf, request: Request) -> CmdResult<()> {
-    raven_core::file::save(&path, &request).map_err(|e| e.to_string())
+async fn start_mock(state: State<'_, AppState>, port: Option<u16>) -> CmdResult<MockStatus> {
+    state.session.start_mock(port).await.map_err(err)
+}
+
+#[tauri::command]
+fn stop_mock(state: State<'_, AppState>) -> CmdResult<MockStatus> {
+    state.session.stop_mock().map_err(err)
+}
+
+#[tauri::command]
+fn webhook_status(state: State<'_, AppState>) -> WebhookStatus {
+    state.session.webhook_status()
+}
+
+#[tauri::command]
+async fn start_webhook(state: State<'_, AppState>, port: Option<u16>) -> CmdResult<WebhookStatus> {
+    state.session.start_webhook(port).await.map_err(err)
+}
+
+#[tauri::command]
+fn stop_webhook(state: State<'_, AppState>) -> WebhookStatus {
+    state.session.stop_webhook()
+}
+
+#[tauri::command]
+fn webhook_events(state: State<'_, AppState>) -> Vec<WebhookEvent> {
+    state.session.webhook_events()
+}
+
+#[tauri::command]
+fn clear_webhook_events(state: State<'_, AppState>) {
+    state.session.clear_webhook_events()
+}
+
+#[tauri::command]
+fn monitors(state: State<'_, AppState>) -> CmdResult<Vec<MonitorState>> {
+    state.session.monitors().map_err(err)
+}
+
+#[tauri::command]
+async fn save_monitor(
+    state: State<'_, AppState>,
+    config: MonitorConfig,
+) -> CmdResult<Vec<MonitorState>> {
+    state.session.save_monitor(config).map_err(err)?;
+    state.session.monitors().map_err(err)
+}
+
+#[tauri::command]
+async fn delete_monitor(state: State<'_, AppState>, name: String) -> CmdResult<Vec<MonitorState>> {
+    state.session.delete_monitor(&name).map_err(err)?;
+    state.session.monitors().map_err(err)
+}
+
+#[tauri::command]
+async fn run_monitor(state: State<'_, AppState>, name: String) -> CmdResult<MonitorResult> {
+    state.session.run_monitor(&name).await.map_err(err)
+}
+
+// ---------- histórico ----------
+
+#[tauri::command]
+fn history(
+    state: State<'_, AppState>,
+    limit: usize,
+) -> CmdResult<Vec<raven_core::history::HistoryEntry>> {
+    state.session.history(limit).map_err(err)
+}
+
+#[tauri::command]
+fn history_item(state: State<'_, AppState>, id: i64) -> CmdResult<serde_json::Value> {
+    state.session.history_item(id).map_err(err)
+}
+
+#[tauri::command]
+fn clear_history(state: State<'_, AppState>) -> CmdResult<()> {
+    state.session.clear_history().map_err(err)
+}
+
+fn notify_monitor(app: &AppHandle, result: &MonitorResult) {
+    if result.passed {
+        return;
+    }
+    let body = result
+        .summary
+        .clone()
+        .unwrap_or_else(|| format!("{} requisições falharam", result.failed_requests));
+    let _ = app
+        .notification()
+        .builder()
+        .title(format!("Monitor \"{}\" falhou", result.monitor))
+        .body(body)
+        .show();
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let recording = std::env::var("RAVEN_RECORDING").is_ok_and(|v| v == "1")
+        || std::env::args().any(|a| a == "--recording");
+    // Modo gravação no Windows: porta de debug do WebView2 para o Playwright
+    // (chromium.connectOverCDP). Só neste modo; precisa ser antes da janela.
+    #[cfg(windows)]
+    if recording {
+        let port = std::env::var("RAVEN_CDP_PORT").unwrap_or_else(|_| "9222".into());
+        // SAFETY: ainda não existe outra thread neste ponto.
+        unsafe {
+            std::env::set_var(
+                "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
+                format!("--remote-debugging-port={port}"),
+            )
+        };
+    }
+
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .manage(raven_core::http::client())
+        .plugin(tauri_plugin_notification::init())
+        .setup(move |app| {
+            let config_dir = app.path().app_config_dir()?;
+            let data_dir = app.path().app_data_dir()?;
+            let settings_path = config_dir.join("settings.json");
+            let mut settings = Settings::load(&settings_path);
+            settings.apply_env();
+
+            let session = Session::new();
+            if let Err(e) = session.enable_history(&data_dir.join("history.sqlite")) {
+                eprintln!("raven: histórico desligado: {e}");
+            }
+            if recording {
+                session.set_recording(true);
+            }
+            let handle = app.handle().clone();
+            let session_for_events = Arc::downgrade(&session);
+            session.subscribe(Arc::new(move |event: &Event| {
+                // Modo gravação: nada de notificação do sistema no vídeo.
+                if let Event::MonitorResult { result } = event
+                    && !session_for_events.upgrade().is_some_and(|s| s.recording())
+                {
+                    notify_monitor(&handle, result);
+                }
+                let _ = handle.emit("raven", event);
+            }));
+
+            let token = std::env::var("RAVEN_MCP_TOKEN")
+                .ok()
+                .filter(|t| !t.is_empty())
+                .unwrap_or_else(raven_mcp::new_token);
+            let workspace = std::env::var("RAVEN_WORKSPACE")
+                .ok()
+                .map(PathBuf::from)
+                .or_else(|| settings.last_workspace.clone());
+
+            app.manage(AppState {
+                session: session.clone(),
+                settings: Mutex::new(settings),
+                settings_path,
+                mcp: tokio::sync::Mutex::new(None),
+                mcp_token: Mutex::new(token),
+                mcp_file: config_dir.join("mcp.json"),
+            });
+
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let state = handle.state::<AppState>();
+                if let Some(ws) = workspace {
+                    match state.session.open_workspace(&ws) {
+                        Ok(info) => state.remember_workspace(&info.root),
+                        Err(e) => {
+                            eprintln!("raven: não foi possível reabrir {}: {e}", ws.display())
+                        }
+                    }
+                }
+                let info = state.apply_mcp().await;
+                if let Some(url) = &info.url {
+                    eprintln!("raven: MCP em {url}");
+                } else if let Some(e) = &info.error {
+                    eprintln!("raven: MCP desligado: {e}");
+                }
+                let _ = handle.emit("raven-ready", ());
+            });
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
+            app_state,
+            set_mcp,
+            set_recording,
+            open_workspace,
+            create_workspace,
+            close_workspace,
+            forget_workspace,
+            tree,
+            read_request,
+            save_request,
+            create_request,
+            create_folder,
+            rename_item,
+            delete_item,
+            folder_config,
+            save_folder_config,
+            import_postman,
+            save_example,
+            list_environments,
+            read_environment,
+            save_environment,
+            delete_environment,
+            set_active_environment,
             send_request,
-            load_request,
-            save_request
+            run_collection,
+            mock_status,
+            start_mock,
+            stop_mock,
+            webhook_status,
+            start_webhook,
+            stop_webhook,
+            webhook_events,
+            clear_webhook_events,
+            monitors,
+            save_monitor,
+            delete_monitor,
+            run_monitor,
+            history,
+            history_item,
+            clear_history,
         ])
         .run(tauri::generate_context!())
         .expect("falha ao iniciar o Raven");
