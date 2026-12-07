@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Roda o Raven num Wayland headless (cage) e executa um roteiro de wtype/grim.
+# Não usa a tela do host. Rodar no container: dev rust scripts/headless.sh <roteiro.sh> [binário]
+# O roteiro roda com WAYLAND_DISPLAY do cage; use `shot nome` para salvar target/shots/nome.png.
+set -euo pipefail
+script="${1:?uso: headless.sh <roteiro.sh> [binário]}"
+bin="${2:-target/debug/raven}"
+
+export XDG_RUNTIME_DIR=/tmp/raven-headless
+rm -rf "$XDG_RUNTIME_DIR"; mkdir -p -m 700 "$XDG_RUNTIME_DIR"
+unset WAYLAND_DISPLAY DISPLAY
+export GDK_BACKEND=wayland WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1
+export WEBKIT_DISABLE_DMABUF_RENDERER=1 LIBGL_ALWAYS_SOFTWARE=1
+mkdir -p target/shots
+
+cage -s -- "$bin" > target/shots/app.log 2>&1 &
+cage_pid=$!
+trap 'kill $cage_pid 2>/dev/null || true' EXIT
+for _ in $(seq 1 50); do
+    sock=$(ls "$XDG_RUNTIME_DIR" 2>/dev/null | grep -E '^wayland-[0-9]+$' | head -1 || true)
+    [[ -n "$sock" ]] && break
+    sleep 0.2
+done
+export WAYLAND_DISPLAY="${sock:?cage não subiu}"
+
+shot() { grim "target/shots/$1.png"; }
+key() { wtype "$@"; sleep 0.3; }
+export -f shot key
+sleep "${RAVEN_BOOT_WAIT:-4}"
+bash "$script"

@@ -14,31 +14,33 @@ app/src/             tela (Svelte + TypeScript)
 
 ## Rodar
 
-Precisa de Rust e Node.js.
+Tudo roda no container `rust` de `~/containers` (Rust, Node e WebKitGTK), nada instalado na máquina:
 
 ```sh
 cd app
-npm install
-npm run tauri dev     # abre o app
+dev rust npm install
+dev rust npm run tauri dev     # abre o app (janela no Wayland do host)
 ```
 
-Testes do núcleo, na raiz:
+Testes e lint, na raiz:
 
 ```sh
-cargo test
+dev rust cargo test                        # núcleo, sem rede
+dev rust cargo test -- --include-ignored   # inclui o teste de HTTPS real
+dev rust cargo clippy --workspace --all-targets
+dev rust bash -c "cd app && npm run check"
 ```
 
 ## Estado atual
 
-Fase 0 da proposta (esqueleto). **Nada foi compilado nem executado ainda.**
+Fase 1 da proposta (requisição básica).
 
-- O app foi gerado com `create-tauri-app` (template `svelte-ts`) e renomeado para `raven`.
-- `crates/raven-core` tem só `resolve_vars` (troca `{{variavel}}`) com testes. Os testes nunca rodaram.
-- O app ainda não usa o `raven-core`. A tela é a do template (`greet`).
-- `package-lock.json` já existe. O `Cargo.lock` aparece no primeiro build.
+- `raven-core`: modelo da requisição no formato YAML da proposta, disparo HTTP com `reqwest`
+  (troca `{{variavel}}` em URL, headers e corpo), leitura e gravação do arquivo.
+- App: método, URL, headers, corpo (JSON ou texto) e resposta com status, tempo, tamanho, corpo e headers.
+  Abre e salva `.yaml`. Atalhos: `Ctrl+Enter` envia, `Ctrl+S` salva, `Ctrl+Shift+S` salva como,
+  `Ctrl+O` abre, `Ctrl+N` nova.
+- Todo elemento clicável tem `data-testid` fixo (fase 3).
+- Scripts do arquivo são preservados ao salvar, mas ainda não rodam (fase 5).
 
-Próximos passos:
-
-1. Rodar `cargo test` e `npm run tauri dev`. Corrigir o que quebrar.
-2. Commitar o `Cargo.lock`.
-3. Começar a fase 1 da proposta (requisição básica).
+Próximo: fase 2 (collections, workspaces e ambientes).
