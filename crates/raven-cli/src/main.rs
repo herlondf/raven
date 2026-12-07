@@ -1,0 +1,214 @@
+//! `raven-cli`: usa o mesmo núcleo do app, sem tela.
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use clap::{Parser, Subcommand};
+use raven_core::{RunReport, Session};
+
+#[derive(Parser)]
+#[command(name = "raven-cli", version, about = "Raven na linha de comando")]
+struct Cli {
+    /// Pasta do workspace (com raven.yaml).
+    #[arg(short, long, default_value = ".", global = true)]
+    workspace: PathBuf,
+    #[command(subcommand)]
+    cmd: Cmd,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// Roda os testes de uma pasta (ou de tudo). Sai com código 1 se algo falhar.
+    Run {
+        /// Pasta ou requisição, relativo a collections/. Vazio = tudo.
+        #[arg(default_value = "")]
+        target: String,
+        /// Ambiente a usar.
+        #[arg(short, long)]
+        env: Option<String>,
+        /// Relatório em JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Dispara uma requisição e mostra a resposta.
+    Send {
+        path: String,
+        #[arg(short, long)]
+        env: Option<String>,
+    },
+    /// Importa um JSON exportado do Postman (collection ou ambiente).
+    Import {
+        file: PathBuf,
+        /// Pasta de destino, relativo a collections/.
+        #[arg(long, default_value = "")]
+        into: String,
+    },
+    /// Cria um workspace novo.
+    Init {
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// Mostra a árvore de requisições.
+    List,
+}
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    let cli = Cli::parse();
+    match run(cli).await {
+        Ok(code) => code,
+        Err(e) => {
+            eprintln!("erro: {e}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+async fn run(cli: Cli) -> Result<ExitCode, raven_core::Error> {
+    let session = Session::new();
+    if let Cmd::Init { name } = &cli.cmd {
+        let name = name.clone().unwrap_or_else(|| {
+            std::fs::canonicalize(&cli.workspace)
+                .ok()
+                .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+                .unwrap_or_else(|| "workspace".into())
+        });
+        std::fs::create_dir_all(&cli.workspace).ok();
+        session.create_workspace(&cli.workspace, &name)?;
+        println!("workspace criado em {}", cli.workspace.display());
+        return Ok(ExitCode::SUCCESS);
+    }
+    session.open_workspace(&cli.workspace)?;
+    match cli.cmd {
+        Cmd::Run { target, env, json } => {
+            let report = session.run(&target, env).await?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report).unwrap());
+            } else {
+                print_report(&report);
+            }
+            Ok(if report.passed {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            })
+        }
+        Cmd::Send { path, env } => {
+            if env.is_some() {
+                session.set_active_environment(env.as_deref())?;
+            }
+            let o = session.send_path(&path).await?;
+            if let Some(s) = &o.sent {
+                eprintln!("> {} {}", s.method, s.url);
+            }
+            if let Some(r) = &o.response {
+                eprintln!(
+                    "< {} {} ({} ms, {} B)",
+                    r.status, r.status_text, r.elapsed_ms, r.size
+                );
+                println!("{}", r.body);
+            }
+            for t in &o.tests {
+                eprintln!("{} {}", if t.passed { "✓" } else { "✗" }, t.name);
+            }
+            for l in &o.logs {
+                eprintln!("log: {l}");
+            }
+            if let Some(e) = &o.error {
+                eprintln!("erro: {e}");
+            }
+            Ok(if o.passed() {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            })
+        }
+        Cmd::Import { file, into } => {
+            let rep = session.import_postman(&file, &into)?;
+            let n = |q: usize, one: &str, many: &str| {
+                format!("{q} {}", if q == 1 { one } else { many })
+            };
+            if rep.kind == "environment" {
+                println!(
+                    "ambiente \"{}\" importado como {}: {}",
+                    rep.name,
+                    rep.target,
+                    n(rep.variables, "variável", "variáveis")
+                );
+            } else {
+                println!(
+                    "collection \"{}\" importada em {}: {}, {}, {}",
+                    rep.name,
+                    rep.target,
+                    n(rep.requests, "requisição", "requisições"),
+                    n(rep.folders, "pasta", "pastas"),
+                    n(rep.variables, "variável", "variáveis")
+                );
+            }
+            for w in &rep.warnings {
+                println!("  aviso: {w}");
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::List => {
+            fn walk(nodes: &[raven_core::Node], depth: usize) {
+                for n in nodes {
+                    match n {
+                        raven_core::Node::Folder { name, children, .. } => {
+                            println!("{}{name}/", "  ".repeat(depth));
+                            walk(children, depth + 1);
+                        }
+                        raven_core::Node::Request { name, method, path } => {
+                            println!("{}{method:<7} {name}  ({path})", "  ".repeat(depth));
+                        }
+                    }
+                }
+            }
+            walk(&session.tree()?, 0);
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Init { .. } => unreachable!(),
+    }
+}
+
+fn print_report(r: &RunReport) {
+    for item in &r.items {
+        let status = item
+            .status
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| "---".into());
+        let time = item
+            .elapsed_ms
+            .map(|t| format!("{t} ms"))
+            .unwrap_or_default();
+        println!(
+            "{} {:<7} {}  {status}  {time}",
+            if item.passed { "✓" } else { "✗" },
+            item.method,
+            item.name
+        );
+        for t in &item.tests {
+            if t.passed {
+                println!("    ✓ {}", t.name);
+            } else {
+                println!("    ✗ {}: {}", t.name, t.error.clone().unwrap_or_default());
+            }
+        }
+        if let Some(e) = &item.error {
+            println!("    erro: {e}");
+        }
+    }
+    let n = |q: usize, one: &str, many: &str| format!("{q} {}", if q == 1 { one } else { many });
+    println!(
+        "\n{} ({} com falha), {} ({} com falha), {} ms{}",
+        n(r.requests, "requisição", "requisições"),
+        r.failed_requests,
+        n(r.tests, "teste", "testes"),
+        r.failed_tests,
+        r.duration_ms,
+        r.environment
+            .as_ref()
+            .map(|e| format!(", ambiente {e}"))
+            .unwrap_or_default()
+    );
+}

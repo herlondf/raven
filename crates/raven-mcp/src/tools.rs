@@ -1,0 +1,533 @@
+//! Ferramentas MCP. Cada uma chama a Session; a tela acompanha pelos eventos.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use indexmap::IndexMap;
+use raven_core::monitor::MonitorConfig;
+use raven_core::{Body, EnvVar, Environment, Example, Request, Scripts, SendOutcome, Session};
+use serde_json::{Value, json};
+
+pub const INSTRUCTIONS: &str = "Raven é um cliente de API desktop. Estas ferramentas controlam o app aberto: \
+tudo que você fizer aparece na tela. Caminhos de requisição são relativos a collections/ \
+(ex.: usuarios/criar.yaml). Variáveis usam {{nome}} e vêm do ambiente ativo. \
+Fluxo típico: workspace_info → list_collections → open_request → send_request.";
+
+/// Corpo de resposta maior que isso volta cortado.
+const BODY_LIMIT: usize = 64 * 1024;
+
+pub enum CallError {
+    Unknown,
+    Failed(String),
+}
+
+impl<E: std::fmt::Display> From<E> for CallError {
+    fn from(e: E) -> Self {
+        CallError::Failed(e.to_string())
+    }
+}
+
+type R = Result<Value, CallError>;
+
+fn tool(name: &str, title: &str, description: &str, props: Value, required: &[&str]) -> Value {
+    json!({
+        "name": name,
+        "title": title,
+        "description": description,
+        "inputSchema": {
+            "type": "object",
+            "properties": props,
+            "required": required,
+            "additionalProperties": false,
+        },
+    })
+}
+
+fn request_schema() -> Value {
+    json!({
+        "type": "object",
+        "description": "Requisição no formato do Raven.",
+        "properties": {
+            "name": { "type": "string" },
+            "method": { "type": "string", "description": "GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS" },
+            "url": { "type": "string", "description": "Aceita {{variaveis}}." },
+            "headers": { "type": "object", "additionalProperties": { "type": "string" } },
+            "body": {
+                "type": "object",
+                "description": "Só um campo: json (texto), text, form (objeto) ou multipart (objeto; arquivo = {file: caminho}).",
+                "properties": {
+                    "json": { "type": "string" },
+                    "text": { "type": "string" },
+                    "form": { "type": "object", "additionalProperties": { "type": "string" } },
+                    "multipart": { "type": "object" }
+                }
+            },
+            "scripts": {
+                "type": "object",
+                "description": "JavaScript. API: req, res, env, vars, expect, test, console, pm.*",
+                "properties": { "pre": { "type": "string" }, "post": { "type": "string" } }
+            }
+        }
+    })
+}
+
+pub fn list() -> Vec<Value> {
+    let s = |d: &str| json!({ "type": "string", "description": d });
+    let path = s("Caminho relativo a collections/, ex.: usuarios/criar.yaml");
+    vec![
+        tool(
+            "workspace_info",
+            "Workspace aberto",
+            "Mostra o workspace aberto, os ambientes e o ambiente ativo.",
+            json!({}),
+            &[],
+        ),
+        tool(
+            "open_workspace",
+            "Abrir workspace",
+            "Abre uma pasta de workspace (com raven.yaml).",
+            json!({ "path": s("Caminho absoluto da pasta") }),
+            &["path"],
+        ),
+        tool(
+            "create_workspace",
+            "Criar workspace",
+            "Cria um workspace novo numa pasta e abre.",
+            json!({ "path": s("Caminho absoluto da pasta"), "name": s("Nome do workspace") }),
+            &["path", "name"],
+        ),
+        tool(
+            "list_collections",
+            "Listar collections",
+            "Árvore de pastas e requisições do workspace.",
+            json!({}),
+            &[],
+        ),
+        tool(
+            "open_request",
+            "Abrir requisição",
+            "Abre a requisição numa aba visível e devolve o conteúdo.",
+            json!({ "path": path }),
+            &["path"],
+        ),
+        tool(
+            "create_request",
+            "Criar requisição",
+            "Cria uma requisição numa pasta e abre na tela. Devolve o caminho.",
+            json!({ "folder": s("Pasta de destino; \"\" = raiz"), "request": request_schema() }),
+            &["request"],
+        ),
+        tool(
+            "edit_request",
+            "Editar requisição",
+            "Altera campos de uma requisição salva e abre na tela. Só os campos enviados mudam; headers é substituído inteiro.",
+            json!({ "path": path, "changes": request_schema() }),
+            &["path", "changes"],
+        ),
+        tool(
+            "delete_item",
+            "Apagar",
+            "Apaga uma requisição ou pasta.",
+            json!({ "path": path }),
+            &["path"],
+        ),
+        tool(
+            "create_folder",
+            "Criar pasta",
+            "Cria uma pasta. Devolve o caminho.",
+            json!({ "parent": s("Pasta-mãe; \"\" = raiz"), "name": s("Nome") }),
+            &["name"],
+        ),
+        tool(
+            "list_environments",
+            "Listar ambientes",
+            "Nomes dos ambientes e qual está ativo.",
+            json!({}),
+            &[],
+        ),
+        tool(
+            "get_environment",
+            "Ver ambiente",
+            "Variáveis de um ambiente. Valores secretos voltam mascarados.",
+            json!({ "name": s("Nome do ambiente") }),
+            &["name"],
+        ),
+        tool(
+            "set_environment",
+            "Trocar ambiente",
+            "Troca o ambiente ativo. name vazio ou null desliga.",
+            json!({ "name": { "type": ["string", "null"] } }),
+            &[],
+        ),
+        tool(
+            "set_variable",
+            "Definir variável",
+            "Cria ou altera uma variável de um ambiente (cria o ambiente se não existir).",
+            json!({ "environment": s("Nome do ambiente"), "key": s("Nome da variável"), "value": s("Valor"), "secret": { "type": "boolean", "description": "Guarda fora do git" } }),
+            &["environment", "key", "value"],
+        ),
+        tool(
+            "send_request",
+            "Enviar requisição",
+            "Dispara uma requisição salva (path) ou avulsa (request) com o ambiente ativo, mostra na tela e devolve status, headers, corpo e testes.",
+            json!({ "path": path, "request": request_schema() }),
+            &[],
+        ),
+        tool(
+            "run_collection",
+            "Rodar collection",
+            "Roda os testes de uma pasta (ou de tudo) e devolve o relatório.",
+            json!({ "target": s("Pasta ou requisição; \"\" = tudo"), "environment": s("Ambiente; padrão = ativo") }),
+            &[],
+        ),
+        tool(
+            "import_postman",
+            "Importar do Postman",
+            "Importa um JSON exportado do Postman (collection v2.1 ou ambiente).",
+            json!({ "file": s("Caminho absoluto do .json"), "into": s("Pasta de destino; \"\" = raiz") }),
+            &["file"],
+        ),
+        tool(
+            "save_example",
+            "Salvar exemplo",
+            "Guarda uma resposta de exemplo numa requisição (o mock responde com ela).",
+            json!({ "path": path, "name": s("Nome do exemplo"), "status": { "type": "integer" }, "headers": { "type": "object", "additionalProperties": { "type": "string" } }, "body": s("Corpo") }),
+            &["path", "name", "body"],
+        ),
+        tool(
+            "start_mock",
+            "Ligar mock",
+            "Sobe o mock server em 127.0.0.1 respondendo com os exemplos salvos.",
+            json!({ "port": { "type": "integer", "description": "Padrão: a do raven.yaml ou uma livre" } }),
+            &[],
+        ),
+        tool(
+            "stop_mock",
+            "Desligar mock",
+            "Para o mock server.",
+            json!({}),
+            &[],
+        ),
+        tool(
+            "start_webhook",
+            "Ligar webhook",
+            "Sobe um receptor de webhooks em 127.0.0.1.",
+            json!({ "port": { "type": "integer" } }),
+            &[],
+        ),
+        tool(
+            "stop_webhook",
+            "Desligar webhook",
+            "Para o receptor de webhooks.",
+            json!({}),
+            &[],
+        ),
+        tool(
+            "list_webhook_events",
+            "Webhooks recebidos",
+            "Chamadas recebidas pelo webhook, mais recentes primeiro.",
+            json!({ "limit": { "type": "integer" } }),
+            &[],
+        ),
+        tool(
+            "list_monitors",
+            "Listar monitors",
+            "Monitors do workspace e últimos resultados.",
+            json!({}),
+            &[],
+        ),
+        tool(
+            "save_monitor",
+            "Salvar monitor",
+            "Cria ou altera um monitor (roda uma pasta a cada intervalo enquanto o app está aberto).",
+            json!({ "name": s("Nome"), "target": s("Pasta; \"\" = tudo"), "environment": s("Ambiente"), "interval_secs": { "type": "integer", "minimum": 5 }, "enabled": { "type": "boolean" } }),
+            &["name", "interval_secs"],
+        ),
+        tool(
+            "delete_monitor",
+            "Apagar monitor",
+            "Remove um monitor.",
+            json!({ "name": s("Nome") }),
+            &["name"],
+        ),
+        tool(
+            "run_monitor",
+            "Rodar monitor",
+            "Roda um monitor agora.",
+            json!({ "name": s("Nome") }),
+            &["name"],
+        ),
+        tool(
+            "history",
+            "Histórico",
+            "Últimas requisições enviadas neste workspace.",
+            json!({ "limit": { "type": "integer" } }),
+            &[],
+        ),
+        tool(
+            "set_recording_mode",
+            "Modo gravação",
+            "Liga ou desliga o modo gravação (esconde tokens e caminhos da tela).",
+            json!({ "enabled": { "type": "boolean" } }),
+            &["enabled"],
+        ),
+    ]
+}
+
+fn str_arg<'a>(args: &'a Value, k: &str) -> Option<&'a str> {
+    args.get(k).and_then(Value::as_str)
+}
+
+fn need<'a>(args: &'a Value, k: &str) -> Result<&'a str, CallError> {
+    str_arg(args, k).ok_or_else(|| CallError::Failed(format!("falta o argumento {k}")))
+}
+
+fn port_arg(args: &Value) -> Result<Option<u16>, CallError> {
+    match args.get("port").and_then(Value::as_u64) {
+        None => Ok(None),
+        Some(p) if p <= u16::MAX as u64 => Ok(Some(p as u16)),
+        Some(p) => Err(CallError::Failed(format!("porta inválida: {p}"))),
+    }
+}
+
+fn parse_request(v: &Value) -> Result<Request, CallError> {
+    let mut req: Request = serde_json::from_value(v.clone())
+        .map_err(|e| CallError::Failed(format!("requisição inválida: {e}")))?;
+    req.method = req.method.to_uppercase();
+    Ok(req)
+}
+
+pub async fn call(session: &Arc<Session>, name: &str, args: Value) -> R {
+    let s = session;
+    match name {
+        "workspace_info" => Ok(json!({ "workspace": s.info(), "recording": s.recording() })),
+        "open_workspace" => {
+            Ok(json!({ "workspace": s.open_workspace(&PathBuf::from(need(&args, "path")?))? }))
+        }
+        "create_workspace" => Ok(json!({
+            "workspace": s.create_workspace(&PathBuf::from(need(&args, "path")?), need(&args, "name")?)?
+        })),
+        "list_collections" => Ok(json!({ "tree": s.tree()? })),
+        "open_request" => {
+            let path = need(&args, "path")?;
+            Ok(json!({ "path": path, "request": s.open_request(path)? }))
+        }
+        "create_request" => {
+            let folder = str_arg(&args, "folder").unwrap_or("");
+            let mut req = parse_request(args.get("request").unwrap_or(&Value::Null))?;
+            if req.name.is_empty() {
+                req.name = "Nova requisição".into();
+            }
+            let path = s.create_request(folder, &req)?;
+            s.open_request(&path)?;
+            Ok(json!({ "path": path }))
+        }
+        "edit_request" => {
+            let path = need(&args, "path")?;
+            let changes = args.get("changes").cloned().unwrap_or(json!({}));
+            let mut req = s.read_request(path)?;
+            if let Some(v) = changes.get("name").and_then(Value::as_str) {
+                req.name = v.into();
+            }
+            if let Some(v) = changes.get("method").and_then(Value::as_str) {
+                req.method = v.to_uppercase();
+            }
+            if let Some(v) = changes.get("url").and_then(Value::as_str) {
+                req.url = v.into();
+            }
+            if let Some(v) = changes.get("headers") {
+                req.headers = serde_json::from_value::<IndexMap<String, String>>(v.clone())?;
+            }
+            if let Some(v) = changes.get("body") {
+                req.body = if v.is_null() {
+                    None
+                } else {
+                    Some(serde_json::from_value::<Body>(v.clone())?)
+                };
+            }
+            if let Some(v) = changes.get("scripts") {
+                let mut sc = req.scripts.unwrap_or_default();
+                let new: Scripts = serde_json::from_value(v.clone())?;
+                if new.pre.is_some() {
+                    sc.pre = new.pre.filter(|p| !p.is_empty());
+                }
+                if new.post.is_some() {
+                    sc.post = new.post.filter(|p| !p.is_empty());
+                }
+                req.scripts = (!sc.is_empty()).then_some(sc);
+            }
+            s.save_request(path, &req)?;
+            s.open_request(path)?;
+            Ok(json!({ "path": path, "request": req }))
+        }
+        "delete_item" => {
+            let path = need(&args, "path")?;
+            s.delete(path)?;
+            Ok(json!({ "deleted": path }))
+        }
+        "create_folder" => {
+            let parent = str_arg(&args, "parent").unwrap_or("");
+            Ok(json!({ "path": s.create_folder(parent, need(&args, "name")?)? }))
+        }
+        "list_environments" => {
+            Ok(json!({ "environments": s.environments()?, "active": s.active_environment() }))
+        }
+        "get_environment" => {
+            let mut env = s.read_environment(need(&args, "name")?)?;
+            for v in env.variables.iter_mut().filter(|v| v.secret) {
+                v.value = "••••••".into();
+            }
+            Ok(json!({ "environment": env }))
+        }
+        "set_environment" => {
+            let name = str_arg(&args, "name").filter(|n| !n.is_empty());
+            s.set_active_environment(name)?;
+            Ok(json!({ "active": name }))
+        }
+        "set_variable" => {
+            let env_name = need(&args, "environment")?;
+            let key = need(&args, "key")?;
+            let value = need(&args, "value")?;
+            let mut env = if s.environments()?.iter().any(|e| e == env_name) {
+                s.read_environment(env_name)?
+            } else {
+                Environment {
+                    name: env_name.into(),
+                    variables: Vec::new(),
+                }
+            };
+            let secret = args.get("secret").and_then(Value::as_bool);
+            match env.variables.iter_mut().find(|v| v.key == key) {
+                Some(v) => {
+                    v.value = value.into();
+                    if let Some(sec) = secret {
+                        v.secret = sec;
+                    }
+                }
+                None => env.variables.push(EnvVar {
+                    key: key.into(),
+                    value: value.into(),
+                    secret: secret.unwrap_or(false),
+                }),
+            }
+            s.save_environment(&env)?;
+            Ok(json!({ "environment": env_name, "key": key }))
+        }
+        "send_request" => {
+            let outcome = if let Some(path) = str_arg(&args, "path") {
+                s.open_request(path)?;
+                s.send_path(path).await?
+            } else if let Some(r) = args.get("request") {
+                s.send(None, parse_request(r)?).await
+            } else {
+                return Err(CallError::Failed("informe path ou request".into()));
+            };
+            Ok(outcome_json(&outcome))
+        }
+        "run_collection" => {
+            let target = str_arg(&args, "target").unwrap_or("");
+            let env = str_arg(&args, "environment").map(String::from);
+            Ok(json!({ "report": s.run(target, env).await? }))
+        }
+        "import_postman" => {
+            let into = str_arg(&args, "into").unwrap_or("");
+            Ok(json!({ "report": s.import_postman(&PathBuf::from(need(&args, "file")?), into)? }))
+        }
+        "save_example" => {
+            let path = need(&args, "path")?;
+            let ex = Example {
+                name: need(&args, "name")?.into(),
+                status: args.get("status").and_then(Value::as_u64).unwrap_or(200) as u16,
+                headers: args
+                    .get("headers")
+                    .map(|h| serde_json::from_value(h.clone()))
+                    .transpose()?
+                    .unwrap_or_default(),
+                body: need(&args, "body")?.into(),
+            };
+            let req = s.save_example(path, ex)?;
+            Ok(
+                json!({ "path": path, "examples": req.examples.iter().map(|e| &e.name).collect::<Vec<_>>() }),
+            )
+        }
+        "start_mock" => Ok(json!({ "mock": s.start_mock(port_arg(&args)?).await? })),
+        "stop_mock" => Ok(json!({ "mock": s.stop_mock()? })),
+        "start_webhook" => Ok(json!({ "webhook": s.start_webhook(port_arg(&args)?).await? })),
+        "stop_webhook" => Ok(json!({ "webhook": s.stop_webhook() })),
+        "list_webhook_events" => {
+            let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(20) as usize;
+            let events: Vec<_> = s.webhook_events().into_iter().take(limit).collect();
+            Ok(json!({ "status": s.webhook_status(), "events": events }))
+        }
+        "list_monitors" => Ok(json!({ "monitors": s.monitors()? })),
+        "save_monitor" => {
+            let cfg = MonitorConfig {
+                name: need(&args, "name")?.into(),
+                target: str_arg(&args, "target").unwrap_or("").into(),
+                environment: str_arg(&args, "environment")
+                    .filter(|e| !e.is_empty())
+                    .map(String::from),
+                interval_secs: args
+                    .get("interval_secs")
+                    .and_then(Value::as_u64)
+                    .ok_or_else(|| CallError::Failed("falta interval_secs".into()))?,
+                enabled: args.get("enabled").and_then(Value::as_bool).unwrap_or(true),
+            };
+            s.save_monitor(cfg)?;
+            Ok(json!({ "monitors": s.monitors()? }))
+        }
+        "delete_monitor" => {
+            let name = need(&args, "name")?;
+            s.delete_monitor(name)?;
+            Ok(json!({ "deleted": name }))
+        }
+        "run_monitor" => Ok(json!({ "result": s.run_monitor(need(&args, "name")?).await? })),
+        "history" => {
+            let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(20) as usize;
+            Ok(json!({ "history": s.history(limit)? }))
+        }
+        "set_recording_mode" => {
+            let enabled = args
+                .get("enabled")
+                .and_then(Value::as_bool)
+                .ok_or_else(|| CallError::Failed("falta enabled".into()))?;
+            s.set_recording(enabled);
+            Ok(json!({ "recording": enabled }))
+        }
+        _ => Err(CallError::Unknown),
+    }
+}
+
+fn outcome_json(o: &SendOutcome) -> Value {
+    let response = o.response.as_ref().map(|r| {
+        let truncated = r.body.len() > BODY_LIMIT;
+        let mut body = r.body.clone();
+        if truncated {
+            let mut cut = BODY_LIMIT;
+            while !body.is_char_boundary(cut) {
+                cut -= 1;
+            }
+            body.truncate(cut);
+        }
+        json!({
+            "status": r.status,
+            "status_text": r.status_text,
+            "elapsed_ms": r.elapsed_ms,
+            "size": r.size,
+            "headers": r.headers,
+            "body": body,
+            "body_truncated": truncated,
+        })
+    });
+    json!({
+        "path": o.path,
+        "name": o.name,
+        "environment": o.environment,
+        "sent": o.sent.as_ref().map(|s| json!({ "method": s.method, "url": s.url })),
+        "response": response,
+        "error": o.error,
+        "tests": o.tests,
+        "logs": o.logs,
+        "passed": o.passed(),
+    })
+}

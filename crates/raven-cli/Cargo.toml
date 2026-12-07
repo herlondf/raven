@@ -1,0 +1,15 @@
+[package]
+name = "raven-cli"
+version = "0.1.0"
+edition = "2024"
+description = "Raven na linha de comando: roda collections no CI, importa do Postman"
+
+[[bin]]
+name = "raven-cli"
+path = "src/main.rs"
+
+[dependencies]
+raven-core = { path = "../raven-core" }
+clap = { version = "4", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
