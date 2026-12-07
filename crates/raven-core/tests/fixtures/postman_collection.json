@@ -1,0 +1,120 @@
+{
+  "info": {
+    "_postman_id": "1b2c3d",
+    "name": "Loja API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }] },
+  "variable": [
+    { "key": "base_url", "value": "https://loja.exemplo.com" },
+    { "key": "versao", "value": 2 },
+    { "key": "velha", "value": "x", "disabled": true }
+  ],
+  "item": [
+    {
+      "name": "Produtos",
+      "item": [
+        {
+          "name": "Buscar produto",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/products/:id?full=true",
+              "host": ["{{base_url}}"],
+              "path": ["products", ":id"],
+              "query": [{ "key": "full", "value": "true" }],
+              "variable": [{ "key": "id", "value": "" }]
+            }
+          },
+          "response": [
+            {
+              "name": "Achou",
+              "code": 200,
+              "header": [
+                { "key": "Content-Type", "value": "application/json" },
+                { "key": "Content-Length", "value": "21" }
+              ],
+              "body": "{\"id\": 1, \"nome\": \"Cadeira\"}"
+            }
+          ]
+        },
+        {
+          "name": "Criar com foto",
+          "request": {
+            "method": "POST",
+            "url": "{{base_url}}/products",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "nome", "value": "Cadeira", "type": "text" },
+                { "key": "foto", "type": "file", "src": "/tmp/foto.png" },
+                { "key": "off", "value": "x", "type": "text", "disabled": true }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": { "exec": ["pm.sendRequest('https://x', () => {});"], "type": "text/javascript" }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Login",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"user\": \"ana\",\n  \"pass\": \"{{senha}}\"\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": { "raw": "{{base_url}}/login", "host": ["{{base_url}}"], "path": ["login"] }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test(\"logou\", () => pm.response.to.have.status(200));",
+              "pm.environment.set(\"token\", pm.response.json().token);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Admin básico",
+      "request": {
+        "auth": {
+          "type": "basic",
+          "basic": [
+            { "key": "username", "value": "admin" },
+            { "key": "password", "value": "12345" }
+          ]
+        },
+        "method": "GET",
+        "header": [{ "key": "X-Desligado", "value": "1", "disabled": true }],
+        "url": "{{base_url}}/admin"
+      }
+    },
+    {
+      "name": "Token OAuth",
+      "request": {
+        "auth": { "type": "oauth2", "oauth2": [] },
+        "method": "POST",
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            { "key": "grant_type", "value": "client_credentials" },
+            { "key": "scope", "value": "read", "disabled": true }
+          ]
+        },
+        "url": "{{base_url}}/oauth/token"
+      }
+    }
+  ]
+}

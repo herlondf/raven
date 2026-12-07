@@ -7,7 +7,7 @@ use reqwest::Method;
 use reqwest::header::{CONTENT_TYPE, HeaderName, HeaderValue};
 use serde::Serialize;
 
-use crate::{Error, Request, resolve_vars};
+use crate::{Body, Error, Part, Request, resolve_vars};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Response {
@@ -27,10 +27,67 @@ pub struct Header {
     pub value: String,
 }
 
+async fn apply_body(
+    builder: reqwest::RequestBuilder,
+    body: &Body,
+    has_content_type: bool,
+    vars: &HashMap<String, String>,
+) -> Result<reqwest::RequestBuilder, Error> {
+    let with_type = |b: reqwest::RequestBuilder, t: &str| {
+        if has_content_type {
+            b
+        } else {
+            b.header(CONTENT_TYPE, t)
+        }
+    };
+    if let Some(json) = &body.json {
+        return Ok(with_type(builder, "application/json").body(resolve_vars(json, vars)));
+    }
+    if let Some(text) = &body.text {
+        return Ok(with_type(builder, "text/plain; charset=utf-8").body(resolve_vars(text, vars)));
+    }
+    if let Some(form) = &body.form {
+        let pairs: Vec<(String, String)> = form
+            .iter()
+            .map(|(k, v)| (resolve_vars(k, vars), resolve_vars(v, vars)))
+            .collect();
+        let encoded = url::form_urlencoded::Serializer::new(String::new())
+            .extend_pairs(&pairs)
+            .finish();
+        return Ok(with_type(builder, "application/x-www-form-urlencoded").body(encoded));
+    }
+    if let Some(parts) = &body.multipart {
+        let mut form = reqwest::multipart::Form::new();
+        for (name, part) in parts {
+            let name = resolve_vars(name, vars);
+            form = match part {
+                Part::Text(v) => form.text(name, resolve_vars(v, vars)),
+                Part::File { file } => {
+                    let path = std::path::PathBuf::from(resolve_vars(file, vars));
+                    let bytes = tokio::fs::read(&path)
+                        .await
+                        .map_err(|e| Error::io(&path, e))?;
+                    let file_name = path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    form.part(
+                        name,
+                        reqwest::multipart::Part::bytes(bytes).file_name(file_name),
+                    )
+                }
+            };
+        }
+        return Ok(builder.multipart(form));
+    }
+    Ok(builder)
+}
+
 /// Cliente padrão do Raven. Crie um só e reaproveite (mantém conexões abertas).
 pub fn client() -> reqwest::Client {
     reqwest::Client::builder()
         .user_agent(concat!("Raven/", env!("CARGO_PKG_VERSION")))
+        .timeout(std::time::Duration::from_secs(60))
         .build()
         .expect("configuração fixa do cliente HTTP")
 }
@@ -68,17 +125,7 @@ pub async fn send(
     }
 
     if let Some(body) = &req.body {
-        if let Some(json) = &body.json {
-            if !has_content_type {
-                builder = builder.header(CONTENT_TYPE, "application/json");
-            }
-            builder = builder.body(resolve_vars(json, vars));
-        } else if let Some(text) = &body.text {
-            if !has_content_type {
-                builder = builder.header(CONTENT_TYPE, "text/plain; charset=utf-8");
-            }
-            builder = builder.body(resolve_vars(text, vars));
-        }
+        builder = apply_body(builder, body, has_content_type, vars).await?;
     }
 
     let start = Instant::now();
@@ -108,7 +155,6 @@ pub async fn send(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Body;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
 
@@ -191,7 +237,7 @@ mod tests {
             url: "{{base_url}}/users".into(),
             body: Some(Body {
                 json: Some(r#"{"name":"{{nome}}"}"#.into()),
-                text: None,
+                ..Default::default()
             }),
             ..Default::default()
         };
@@ -211,8 +257,8 @@ mod tests {
             method: "PUT".into(),
             url: base,
             body: Some(Body {
-                json: None,
                 text: Some("oi".into()),
+                ..Default::default()
             }),
             ..Default::default()
         };
@@ -249,6 +295,67 @@ mod tests {
             send(&c, &req, &none).await,
             Err(Error::InvalidHeader(_))
         ));
+    }
+
+    #[tokio::test]
+    async fn corpo_form_urlencoded() {
+        let base = eco().await;
+        let mut form = indexmap::IndexMap::new();
+        form.insert("nome".to_string(), "{{n}}".to_string());
+        form.insert("cidade".to_string(), "São Paulo".to_string());
+        let req = Request {
+            method: "POST".into(),
+            url: base,
+            body: Some(Body {
+                form: Some(form),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let res = send(&client(), &req, &vars(&[("n", "Ana Maria")]))
+            .await
+            .unwrap();
+        assert!(
+            res.body
+                .ends_with("content-type: application/x-www-form-urlencoded\n\nnome=Ana+Maria&cidade=S%C3%A3o+Paulo"),
+            "{}",
+            res.body
+        );
+    }
+
+    #[tokio::test]
+    async fn corpo_multipart_com_arquivo() {
+        let base = eco().await;
+        let dir = crate::testutil::tempdir("multipart");
+        let f = dir.join("a.txt");
+        std::fs::write(&f, "conteudo-do-arquivo").unwrap();
+        let mut parts = indexmap::IndexMap::new();
+        parts.insert("campo".to_string(), Part::Text("valor".into()));
+        parts.insert(
+            "doc".to_string(),
+            Part::File {
+                file: f.display().to_string(),
+            },
+        );
+        let req = Request {
+            method: "POST".into(),
+            url: base,
+            body: Some(Body {
+                multipart: Some(parts),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let res = send(&client(), &req, &vars(&[])).await.unwrap();
+        assert!(
+            res.body
+                .contains("content-type: multipart/form-data; boundary="),
+            "{}",
+            res.body
+        );
+        assert!(res.body.contains("name=\"campo\"\r\n\r\nvalor"));
+        assert!(res.body.contains("filename=\"a.txt\""));
+        assert!(res.body.contains("conteudo-do-arquivo"));
     }
 
     /// Usa a rede de verdade. Rodar com `cargo test -- --ignored`.

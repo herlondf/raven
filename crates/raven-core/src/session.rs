@@ -1,0 +1,1062 @@
+//! Sessão: o workspace aberto, o ambiente ativo e tudo que se faz com eles.
+//!
+//! Tela, MCP e monitors passam por aqui. Cada ação emite um [`Event`]; o app
+//! repassa os eventos para a tela, então o que o MCP faz aparece na hora.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::Instant;
+
+use indexmap::IndexMap;
+use serde::{Deserialize, Serialize};
+
+use crate::http::Response;
+use crate::script::{self, Phase, ScriptInput, ScriptRequest, TestResult};
+use crate::workspace::{EnvVar, Environment, FolderConfig, Node, Workspace};
+use crate::{Body, Error, Part, Request, resolve_vars};
+
+pub type Listener = Arc<dyn Fn(&Event) + Send + Sync>;
+
+// Eventos vivem pouco (vão direto para a tela); não vale a pena encaixotar.
+#[allow(clippy::large_enum_variant)]
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Event {
+    WorkspaceOpened {
+        info: WorkspaceInfo,
+    },
+    WorkspaceClosed,
+    TreeChanged,
+    EnvironmentsChanged {
+        name: Option<String>,
+    },
+    ActiveEnvironment {
+        name: Option<String>,
+    },
+    /// Pede à tela para abrir a requisição numa aba (usado pelo MCP).
+    OpenRequest {
+        path: String,
+    },
+    RequestSent {
+        outcome: SendOutcome,
+    },
+    RunStarted {
+        target: String,
+        total: usize,
+    },
+    RunProgress {
+        item: RunItem,
+        done: usize,
+        total: usize,
+    },
+    RunFinished {
+        report: RunReport,
+    },
+    Mock {
+        status: crate::mock::MockStatus,
+    },
+    MockHit {
+        hit: crate::mock::MockHit,
+    },
+    Webhook {
+        status: crate::webhook::WebhookStatus,
+    },
+    WebhookReceived {
+        event: crate::webhook::WebhookEvent,
+    },
+    MonitorResult {
+        result: crate::monitor::MonitorResult,
+    },
+    RecordingMode {
+        enabled: bool,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkspaceInfo {
+    pub root: PathBuf,
+    pub name: String,
+    pub environments: Vec<String>,
+    pub active_environment: Option<String>,
+}
+
+/// A requisição como saiu, com variáveis já trocadas.
+#[derive(Debug, Clone, Serialize)]
+pub struct SentRequest {
+    pub method: String,
+    pub url: String,
+    pub headers: IndexMap<String, String>,
+    pub body: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SendOutcome {
+    pub path: Option<String>,
+    pub name: String,
+    pub environment: Option<String>,
+    pub sent: Option<SentRequest>,
+    pub response: Option<Response>,
+    /// Erro de rede, de montagem ou de script.
+    pub error: Option<String>,
+    pub tests: Vec<TestResult>,
+    pub logs: Vec<String>,
+}
+
+impl SendOutcome {
+    pub fn passed(&self) -> bool {
+        self.error.is_none() && self.tests.iter().all(|t| t.passed)
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct RunItem {
+    pub path: String,
+    pub name: String,
+    pub method: String,
+    pub status: Option<u16>,
+    pub elapsed_ms: Option<u64>,
+    pub error: Option<String>,
+    pub tests: Vec<TestResult>,
+    pub passed: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct RunReport {
+    pub target: String,
+    pub environment: Option<String>,
+    pub items: Vec<RunItem>,
+    pub requests: usize,
+    pub failed_requests: usize,
+    pub tests: usize,
+    pub failed_tests: usize,
+    pub duration_ms: u64,
+    pub passed: bool,
+}
+
+#[derive(Default)]
+struct State {
+    workspace: Option<Workspace>,
+    active_env: Option<String>,
+    /// `vars.set` dos scripts. Vale até fechar o workspace.
+    runtime_vars: HashMap<String, String>,
+    recording: bool,
+}
+
+pub struct Session {
+    client: reqwest::Client,
+    state: RwLock<State>,
+    listeners: RwLock<Vec<Listener>>,
+    pub(crate) servers: Mutex<crate::servers::Servers>,
+    pub(crate) history: Mutex<Option<crate::history::History>>,
+}
+
+impl Session {
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self {
+            client: crate::http::client(),
+            state: RwLock::default(),
+            listeners: RwLock::default(),
+            servers: Mutex::default(),
+            history: Mutex::default(),
+        })
+    }
+
+    pub fn subscribe(&self, listener: Listener) {
+        self.listeners.write().unwrap().push(listener);
+    }
+
+    pub(crate) fn emit(&self, event: Event) {
+        for l in self.listeners.read().unwrap().iter() {
+            l(&event);
+        }
+    }
+
+    pub fn client(&self) -> &reqwest::Client {
+        &self.client
+    }
+
+    /// Cópia do workspace aberto.
+    pub fn workspace(&self) -> Result<Workspace, Error> {
+        self.state
+            .read()
+            .unwrap()
+            .workspace
+            .clone()
+            .ok_or(Error::NoWorkspace)
+    }
+
+    pub fn info(&self) -> Option<WorkspaceInfo> {
+        let st = self.state.read().unwrap();
+        let ws = st.workspace.as_ref()?;
+        Some(WorkspaceInfo {
+            root: ws.root.clone(),
+            name: ws.config.name.clone(),
+            environments: ws.list_environments().unwrap_or_default(),
+            active_environment: st.active_env.clone(),
+        })
+    }
+
+    // ---------- workspace ----------
+
+    pub fn open_workspace(self: &Arc<Self>, root: &Path) -> Result<WorkspaceInfo, Error> {
+        let ws = Workspace::open(root)?;
+        self.set_workspace(ws)
+    }
+
+    pub fn create_workspace(
+        self: &Arc<Self>,
+        root: &Path,
+        name: &str,
+    ) -> Result<WorkspaceInfo, Error> {
+        let ws = Workspace::init(root, name)?;
+        self.set_workspace(ws)
+    }
+
+    fn set_workspace(self: &Arc<Self>, ws: Workspace) -> Result<WorkspaceInfo, Error> {
+        let envs = ws.list_environments()?;
+        self.stop_servers();
+        {
+            let mut st = self.state.write().unwrap();
+            // Mantém o ambiente se ele existir no novo workspace; senão, o primeiro.
+            let active = st
+                .active_env
+                .take()
+                .filter(|e| envs.contains(e))
+                .or_else(|| envs.first().cloned());
+            *st = State {
+                workspace: Some(ws),
+                active_env: active,
+                runtime_vars: HashMap::new(),
+                recording: st.recording,
+            };
+        }
+        self.restart_monitors();
+        let info = self.info().expect("acabou de abrir");
+        self.emit(Event::WorkspaceOpened { info: info.clone() });
+        Ok(info)
+    }
+
+    pub fn close_workspace(&self) {
+        self.stop_servers();
+        let mut st = self.state.write().unwrap();
+        st.workspace = None;
+        st.active_env = None;
+        st.runtime_vars.clear();
+        drop(st);
+        self.emit(Event::WorkspaceClosed);
+    }
+
+    pub fn tree(&self) -> Result<Vec<Node>, Error> {
+        self.workspace()?.tree()
+    }
+
+    pub fn read_request(&self, path: &str) -> Result<Request, Error> {
+        self.workspace()?.read_request(path)
+    }
+
+    pub fn save_request(&self, path: &str, req: &Request) -> Result<(), Error> {
+        self.workspace()?.write_request(path, req)?;
+        self.emit(Event::TreeChanged);
+        Ok(())
+    }
+
+    pub fn create_request(&self, folder: &str, req: &Request) -> Result<String, Error> {
+        let path = self.workspace()?.create_request(folder, req)?;
+        self.emit(Event::TreeChanged);
+        Ok(path)
+    }
+
+    pub fn create_folder(&self, parent: &str, name: &str) -> Result<String, Error> {
+        let path = self.workspace()?.create_folder(parent, name)?;
+        self.emit(Event::TreeChanged);
+        Ok(path)
+    }
+
+    pub fn rename(&self, path: &str, new_name: &str) -> Result<String, Error> {
+        let new_path = self.workspace()?.rename(path, new_name)?;
+        self.emit(Event::TreeChanged);
+        Ok(new_path)
+    }
+
+    pub fn delete(&self, path: &str) -> Result<(), Error> {
+        self.workspace()?.delete(path)?;
+        self.emit(Event::TreeChanged);
+        Ok(())
+    }
+
+    pub fn folder_config(&self, path: &str) -> Result<FolderConfig, Error> {
+        self.workspace()?.folder_config(path)
+    }
+
+    pub fn save_folder_config(&self, path: &str, cfg: &FolderConfig) -> Result<(), Error> {
+        self.workspace()?.write_folder_config(path, cfg)?;
+        self.emit(Event::TreeChanged);
+        Ok(())
+    }
+
+    /// Pede à tela para mostrar a requisição. Devolve o conteúdo.
+    pub fn open_request(&self, path: &str) -> Result<Request, Error> {
+        let req = self.read_request(path)?;
+        self.emit(Event::OpenRequest { path: path.into() });
+        Ok(req)
+    }
+
+    /// Altera a configuração do workspace (`raven.yaml`).
+    pub fn update_config(
+        &self,
+        f: impl FnOnce(&mut crate::WorkspaceConfig),
+    ) -> Result<crate::WorkspaceConfig, Error> {
+        let mut st = self.state.write().unwrap();
+        let ws = st.workspace.as_mut().ok_or(Error::NoWorkspace)?;
+        f(&mut ws.config);
+        ws.save_config()?;
+        Ok(ws.config.clone())
+    }
+
+    /// Importa um JSON exportado do Postman (collection ou ambiente).
+    pub fn import_postman(
+        &self,
+        file: &Path,
+        into: &str,
+    ) -> Result<crate::postman::ImportReport, Error> {
+        let text = std::fs::read_to_string(file).map_err(|e| Error::io(file, e))?;
+        let ws = self.workspace()?;
+        let rep = crate::postman::import(&ws, &text, into)?;
+        if rep.kind == "environment" {
+            self.emit(Event::EnvironmentsChanged {
+                name: Some(rep.target.clone()),
+            });
+        } else {
+            self.emit(Event::TreeChanged);
+        }
+        Ok(rep)
+    }
+
+    /// Guarda uma resposta como exemplo da requisição (o mock usa).
+    pub fn save_example(&self, path: &str, example: crate::Example) -> Result<Request, Error> {
+        let ws = self.workspace()?;
+        let mut req = ws.read_request(path)?;
+        match req.examples.iter_mut().find(|e| e.name == example.name) {
+            Some(e) => *e = example,
+            None => req.examples.push(example),
+        }
+        ws.write_request(path, &req)?;
+        self.emit(Event::TreeChanged);
+        Ok(req)
+    }
+
+    // ---------- ambientes ----------
+
+    pub fn environments(&self) -> Result<Vec<String>, Error> {
+        self.workspace()?.list_environments()
+    }
+
+    pub fn read_environment(&self, name: &str) -> Result<Environment, Error> {
+        self.workspace()?.read_environment(name)
+    }
+
+    pub fn save_environment(&self, env: &Environment) -> Result<(), Error> {
+        self.workspace()?.write_environment(env)?;
+        self.emit(Event::EnvironmentsChanged {
+            name: Some(env.name.clone()),
+        });
+        Ok(())
+    }
+
+    pub fn delete_environment(&self, name: &str) -> Result<(), Error> {
+        self.workspace()?.delete_environment(name)?;
+        let was_active = {
+            let mut st = self.state.write().unwrap();
+            let was = st.active_env.as_deref() == Some(name);
+            if was {
+                st.active_env = None;
+            }
+            was
+        };
+        self.emit(Event::EnvironmentsChanged { name: None });
+        if was_active {
+            self.emit(Event::ActiveEnvironment { name: None });
+        }
+        Ok(())
+    }
+
+    pub fn active_environment(&self) -> Option<String> {
+        self.state.read().unwrap().active_env.clone()
+    }
+
+    pub fn set_active_environment(&self, name: Option<&str>) -> Result<(), Error> {
+        let ws = self.workspace()?;
+        if let Some(n) = name
+            && !ws.list_environments()?.iter().any(|e| e == n)
+        {
+            return Err(Error::NotFound(format!("ambiente {n}")));
+        }
+        self.state.write().unwrap().active_env = name.map(Into::into);
+        self.emit(Event::ActiveEnvironment {
+            name: name.map(Into::into),
+        });
+        Ok(())
+    }
+
+    pub fn runtime_vars(&self) -> HashMap<String, String> {
+        self.state.read().unwrap().runtime_vars.clone()
+    }
+
+    pub fn recording(&self) -> bool {
+        self.state.read().unwrap().recording
+    }
+
+    pub fn set_recording(&self, enabled: bool) {
+        self.state.write().unwrap().recording = enabled;
+        self.emit(Event::RecordingMode { enabled });
+    }
+
+    // ---------- disparo ----------
+
+    /// Dispara uma requisição com o ambiente ativo. `path` liga a requisição
+    /// às pastas (variáveis, headers e scripts herdados); `None` = avulsa.
+    pub async fn send(&self, path: Option<&str>, req: Request) -> SendOutcome {
+        let env = self.active_environment();
+        let outcome = self.execute(path, req, env).await;
+        self.record_history(&outcome);
+        self.emit(Event::RequestSent {
+            outcome: outcome.clone(),
+        });
+        outcome
+    }
+
+    /// Lê do disco e dispara.
+    pub async fn send_path(&self, path: &str) -> Result<SendOutcome, Error> {
+        let req = self.read_request(path)?;
+        Ok(self.send(Some(path), req).await)
+    }
+
+    async fn execute(
+        &self,
+        path: Option<&str>,
+        req: Request,
+        env_name: Option<String>,
+    ) -> SendOutcome {
+        let mut out = SendOutcome {
+            path: path.map(Into::into),
+            name: req.name.clone(),
+            environment: env_name.clone(),
+            sent: None,
+            response: None,
+            error: None,
+            tests: Vec::new(),
+            logs: Vec::new(),
+        };
+        if let Err(e) = self.execute_inner(path, req, env_name, &mut out).await {
+            out.error = Some(e.to_string());
+        }
+        out
+    }
+
+    async fn execute_inner(
+        &self,
+        path: Option<&str>,
+        mut req: Request,
+        env_name: Option<String>,
+        out: &mut SendOutcome,
+    ) -> Result<(), Error> {
+        let ws = self.workspace().ok();
+        let inherited = match (&ws, path) {
+            (Some(ws), Some(p)) => ws.inherited(p)?,
+            (Some(ws), None) => crate::workspace::Inherited {
+                variables: ws.config.variables.clone().into_iter().collect(),
+                ..Default::default()
+            },
+            _ => Default::default(),
+        };
+        let mut env: HashMap<String, String> = match (&ws, &env_name) {
+            (Some(ws), Some(n)) => ws.environment_vars(n)?,
+            _ => HashMap::new(),
+        };
+        let mut env_changes: IndexMap<String, Option<String>> = IndexMap::new();
+        let mut runtime = self.runtime_vars();
+        let mut var_changes: IndexMap<String, Option<String>> = IndexMap::new();
+
+        // Headers da pasta entram quando a requisição não define o mesmo.
+        for (k, v) in inherited.headers.iter().rev() {
+            if !req.headers.keys().any(|h| h.eq_ignore_ascii_case(k)) {
+                req.headers.shift_insert(0, k.clone(), v.clone());
+            }
+        }
+
+        let mut pre: Vec<&str> = inherited
+            .scripts
+            .iter()
+            .filter_map(|s| s.pre.as_deref())
+            .collect();
+        let mut post: Vec<&str> = inherited
+            .scripts
+            .iter()
+            .filter_map(|s| s.post.as_deref())
+            .collect();
+        if let Some(s) = &req.scripts {
+            pre.extend(s.pre.as_deref());
+            post.extend(s.post.as_deref());
+        }
+        let pre: Vec<String> = pre
+            .into_iter()
+            .filter(|s| !s.trim().is_empty())
+            .map(Into::into)
+            .collect();
+        let post: Vec<String> = post
+            .into_iter()
+            .filter(|s| !s.trim().is_empty())
+            .map(Into::into)
+            .collect();
+
+        // Scripts veem `vars` = pasta + workspace + vars de execução.
+        let script_vars = |runtime: &HashMap<String, String>| {
+            let mut v = inherited.variables.clone();
+            v.extend(runtime.clone());
+            v
+        };
+
+        let mut sreq = ScriptRequest {
+            method: req.method.clone(),
+            url: req.url.clone(),
+            headers: req.headers.clone(),
+            body: body_text(&req.body),
+        };
+
+        let run_scripts = |codes: &[String],
+                           phase: Phase,
+                           sreq: &mut ScriptRequest,
+                           response: Option<&Response>,
+                           env: &mut HashMap<String, String>,
+                           runtime: &mut HashMap<String, String>,
+                           env_changes: &mut IndexMap<String, Option<String>>,
+                           var_changes: &mut IndexMap<String, Option<String>>,
+                           out: &mut SendOutcome|
+         -> Result<(), Error> {
+            for code in codes {
+                let vars = script_vars(runtime);
+                let r = script::run(
+                    code,
+                    &ScriptInput {
+                        phase,
+                        request_name: &req.name,
+                        request: sreq,
+                        response,
+                        env,
+                        env_name: env_name.as_deref(),
+                        vars: &vars,
+                    },
+                )?;
+                out.tests.extend(r.tests);
+                out.logs.extend(r.logs);
+                apply(env, &r.env);
+                env_changes.extend(r.env);
+                apply(runtime, &r.vars);
+                var_changes.extend(r.vars);
+                *sreq = r.request;
+                if let Some(e) = r.error {
+                    let which = if phase == Phase::Pre {
+                        "pré-script"
+                    } else {
+                        "pós-script"
+                    };
+                    return Err(Error::Script(format!("{which}: {e}")));
+                }
+            }
+            Ok(())
+        };
+
+        let pre_result = run_scripts(
+            &pre,
+            Phase::Pre,
+            &mut sreq,
+            None,
+            &mut env,
+            &mut runtime,
+            &mut env_changes,
+            &mut var_changes,
+            out,
+        );
+        // Mudanças de ambiente e vars valem mesmo se o script falhar no meio.
+        if let Err(e) = pre_result {
+            self.commit_changes(ws.as_ref(), env_name.as_deref(), &env_changes, &var_changes)?;
+            return Err(e);
+        }
+
+        // O pré-script pode ter mudado método, URL, headers e corpo.
+        req.method = sreq.method.clone();
+        req.url = sreq.url.clone();
+        req.headers = sreq.headers.clone();
+        if let Some(body) = &mut req.body {
+            if body.json.is_some() {
+                body.json = sreq.body.clone();
+            } else if body.text.is_some() {
+                body.text = sreq.body.clone();
+            }
+        } else if let Some(b) = &sreq.body {
+            req.body = Some(Body {
+                text: Some(b.clone()),
+                ..Default::default()
+            });
+        }
+        if let (Some(ws), Some(body)) = (&ws, &mut req.body) {
+            absolutize_files(body, &ws.root);
+        }
+
+        // Ordem de prioridade: workspace < pasta < ambiente < vars de execução.
+        let mut all_vars = inherited.variables.clone();
+        all_vars.extend(env.clone());
+        all_vars.extend(runtime.clone());
+
+        out.sent = Some(SentRequest {
+            method: req.method.trim().to_uppercase(),
+            url: resolve_vars(req.url.trim(), &all_vars),
+            headers: req
+                .headers
+                .iter()
+                .filter(|(k, _)| !k.trim().is_empty())
+                .map(|(k, v)| (resolve_vars(k, &all_vars), resolve_vars(v, &all_vars)))
+                .collect(),
+            body: body_text(&req.body).map(|b| resolve_vars(&b, &all_vars)),
+        });
+
+        let response = match crate::http::send(&self.client, &req, &all_vars).await {
+            Ok(r) => r,
+            Err(e) => {
+                self.commit_changes(ws.as_ref(), env_name.as_deref(), &env_changes, &var_changes)?;
+                return Err(e);
+            }
+        };
+        out.response = Some(response.clone());
+
+        let post_result = run_scripts(
+            &post,
+            Phase::Post,
+            &mut sreq,
+            Some(&response),
+            &mut env,
+            &mut runtime,
+            &mut env_changes,
+            &mut var_changes,
+            out,
+        );
+        self.commit_changes(ws.as_ref(), env_name.as_deref(), &env_changes, &var_changes)?;
+        post_result
+    }
+
+    /// Grava no arquivo do ambiente o que os scripts mudaram, e guarda as vars.
+    /// Chave nova criada por script vai para o arquivo secreto (fora do git).
+    fn commit_changes(
+        &self,
+        ws: Option<&Workspace>,
+        env_name: Option<&str>,
+        env_changes: &IndexMap<String, Option<String>>,
+        var_changes: &IndexMap<String, Option<String>>,
+    ) -> Result<(), Error> {
+        if !var_changes.is_empty() {
+            let mut st = self.state.write().unwrap();
+            apply(&mut st.runtime_vars, var_changes);
+        }
+        if env_changes.is_empty() {
+            return Ok(());
+        }
+        let (Some(ws), Some(name)) = (ws, env_name) else {
+            return Ok(());
+        };
+        let mut env = ws.read_environment(name)?;
+        for (k, v) in env_changes {
+            match v {
+                Some(value) => match env.variables.iter_mut().find(|e| &e.key == k) {
+                    Some(e) => e.value = value.clone(),
+                    None => env.variables.push(EnvVar {
+                        key: k.clone(),
+                        value: value.clone(),
+                        secret: true,
+                    }),
+                },
+                None => env.variables.retain(|e| &e.key != k),
+            }
+        }
+        ws.write_environment(&env)?;
+        self.emit(Event::EnvironmentsChanged {
+            name: Some(name.into()),
+        });
+        Ok(())
+    }
+
+    // ---------- runner ----------
+
+    /// Roda todas as requisições de uma pasta (ou uma só), em ordem, e devolve o relatório.
+    /// `env` = `None` usa o ambiente ativo.
+    pub async fn run(&self, target: &str, env: Option<String>) -> Result<RunReport, Error> {
+        self.run_inner(target, env, true).await
+    }
+
+    /// Como [`Session::run`], sem eventos de progresso (usado pelos monitors).
+    pub(crate) async fn run_quiet(
+        &self,
+        target: &str,
+        env: Option<String>,
+    ) -> Result<RunReport, Error> {
+        self.run_inner(target, env, false).await
+    }
+
+    async fn run_inner(
+        &self,
+        target: &str,
+        env: Option<String>,
+        emit: bool,
+    ) -> Result<RunReport, Error> {
+        let ws = self.workspace()?;
+        let paths = ws.requests_in(target)?;
+        let env = env.or_else(|| self.active_environment());
+        if let Some(n) = &env
+            && !ws.list_environments()?.contains(n)
+        {
+            return Err(Error::NotFound(format!("ambiente {n}")));
+        }
+        let start = Instant::now();
+        if emit {
+            self.emit(Event::RunStarted {
+                target: target.into(),
+                total: paths.len(),
+            });
+        }
+        let mut items = Vec::new();
+        for (i, path) in paths.iter().enumerate() {
+            let item = match ws.read_request(path) {
+                Ok(req) => {
+                    let method = req.method.to_uppercase();
+                    let o = self.execute(Some(path), req, env.clone()).await;
+                    self.record_history(&o);
+                    RunItem {
+                        path: path.clone(),
+                        name: o.name.clone(),
+                        method,
+                        status: o.response.as_ref().map(|r| r.status),
+                        elapsed_ms: o.response.as_ref().map(|r| r.elapsed_ms),
+                        passed: o.passed(),
+                        error: o.error,
+                        tests: o.tests,
+                    }
+                }
+                Err(e) => RunItem {
+                    path: path.clone(),
+                    name: path.clone(),
+                    method: "?".into(),
+                    status: None,
+                    elapsed_ms: None,
+                    error: Some(e.to_string()),
+                    tests: Vec::new(),
+                    passed: false,
+                },
+            };
+            if emit {
+                self.emit(Event::RunProgress {
+                    item: item.clone(),
+                    done: i + 1,
+                    total: paths.len(),
+                });
+            }
+            items.push(item);
+        }
+        let tests = items.iter().map(|i| i.tests.len()).sum();
+        let failed_tests = items
+            .iter()
+            .map(|i| i.tests.iter().filter(|t| !t.passed).count())
+            .sum();
+        let failed_requests = items.iter().filter(|i| !i.passed).count();
+        let report = RunReport {
+            target: target.into(),
+            environment: env,
+            requests: items.len(),
+            failed_requests,
+            tests,
+            failed_tests,
+            duration_ms: start.elapsed().as_millis() as u64,
+            passed: failed_requests == 0,
+            items,
+        };
+        if emit {
+            self.emit(Event::RunFinished {
+                report: report.clone(),
+            });
+        }
+        Ok(report)
+    }
+
+    // ---------- histórico ----------
+
+    /// Liga o histórico em SQLite neste arquivo.
+    pub fn enable_history(&self, db: &Path) -> Result<(), Error> {
+        *self.history.lock().unwrap() = Some(crate::history::History::open(db)?);
+        Ok(())
+    }
+
+    fn record_history(&self, outcome: &SendOutcome) {
+        let root = self.info().map(|i| i.root);
+        if let Some(h) = self.history.lock().unwrap().as_ref() {
+            // Histórico é auxiliar: erro ao gravar não atrapalha o envio.
+            let _ = h.record(root.as_deref(), outcome);
+        }
+    }
+
+    pub fn history(&self, limit: usize) -> Result<Vec<crate::history::HistoryEntry>, Error> {
+        let root = self.info().map(|i| i.root);
+        match self.history.lock().unwrap().as_ref() {
+            Some(h) => h.list(root.as_deref(), limit),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    pub fn history_item(&self, id: i64) -> Result<serde_json::Value, Error> {
+        match self.history.lock().unwrap().as_ref() {
+            Some(h) => h.get(id),
+            None => Err(Error::NotFound(format!("histórico {id}"))),
+        }
+    }
+
+    pub fn clear_history(&self) -> Result<(), Error> {
+        let root = self.info().map(|i| i.root);
+        if let Some(h) = self.history.lock().unwrap().as_ref() {
+            h.clear(root.as_deref())?;
+        }
+        Ok(())
+    }
+}
+
+fn apply(map: &mut HashMap<String, String>, changes: &IndexMap<String, Option<String>>) {
+    for (k, v) in changes {
+        match v {
+            Some(v) => {
+                map.insert(k.clone(), v.clone());
+            }
+            None => {
+                map.remove(k);
+            }
+        }
+    }
+}
+
+fn body_text(body: &Option<Body>) -> Option<String> {
+    let b = body.as_ref()?;
+    b.json.clone().or_else(|| b.text.clone())
+}
+
+fn absolutize_files(body: &mut Body, root: &Path) {
+    if let Some(parts) = &mut body.multipart {
+        for part in parts.values_mut() {
+            if let Part::File { file } = part
+                && !file.contains("{{")
+                && Path::new(file).is_relative()
+            {
+                *file = root.join(&*file).display().to_string();
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Scripts;
+    use crate::testutil::{echo_server, tempdir};
+
+    fn session_with_ws() -> (Arc<Session>, Arc<Mutex<Vec<String>>>) {
+        let s = Session::new();
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let ev = events.clone();
+        s.subscribe(Arc::new(move |e: &Event| {
+            let name = serde_json::to_value(e).unwrap()["type"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            ev.lock().unwrap().push(name);
+        }));
+        s.create_workspace(&tempdir("session"), "Teste").unwrap();
+        (s, events)
+    }
+
+    fn env(name: &str, vars: &[(&str, &str, bool)]) -> Environment {
+        Environment {
+            name: name.into(),
+            variables: vars
+                .iter()
+                .map(|(k, v, s)| EnvVar {
+                    key: k.to_string(),
+                    value: v.to_string(),
+                    secret: *s,
+                })
+                .collect(),
+        }
+    }
+
+    #[tokio::test]
+    async fn ambiente_ativo_troca_variaveis() {
+        let (s, events) = session_with_ws();
+        let base = echo_server().await;
+        s.save_environment(&env("dev", &[("base_url", &base, false)]))
+            .unwrap();
+        s.set_active_environment(Some("dev")).unwrap();
+        let req = Request {
+            name: "Lista".into(),
+            url: "{{base_url}}/users".into(),
+            ..Default::default()
+        };
+        let path = s.create_request("", &req).unwrap();
+        let o = s.send_path(&path).await.unwrap();
+        assert_eq!(o.error, None);
+        assert_eq!(o.response.as_ref().unwrap().status, 200);
+        assert_eq!(o.sent.unwrap().url, format!("{base}/users"));
+        assert_eq!(o.environment.as_deref(), Some("dev"));
+        let ev = events.lock().unwrap().clone();
+        assert!(ev.contains(&"active_environment".to_string()));
+        assert_eq!(ev.last().unwrap(), "request_sent");
+        assert!(s.set_active_environment(Some("nao-existe")).is_err());
+    }
+
+    #[tokio::test]
+    async fn login_guarda_token_e_proxima_usa() {
+        let (s, _) = session_with_ws();
+        let base = echo_server().await;
+        s.save_environment(&env("dev", &[("base_url", &base, false)]))
+            .unwrap();
+        s.set_active_environment(Some("dev")).unwrap();
+
+        // Pasta "api" com header de auth herdado.
+        let api = s.create_folder("", "api").unwrap();
+        let mut cfg = FolderConfig::default();
+        cfg.headers
+            .insert("Authorization".into(), "Bearer {{token}}".into());
+        s.save_folder_config(&api, &cfg).unwrap();
+
+        let login = Request {
+            name: "1 Login".into(),
+            method: "POST".into(),
+            url: "{{base_url}}/login".into(),
+            body: Some(Body {
+                json: Some(r#"{"user":"ana"}"#.into()),
+                ..Default::default()
+            }),
+            scripts: Some(Scripts {
+                pre: None,
+                post: Some(
+                    r#"expect(res.status).toBe(200);
+                       env.set("token", "tok-" + JSON.parse(res.json().body).user);"#
+                        .into(),
+                ),
+            }),
+            ..Default::default()
+        };
+        let me = Request {
+            name: "2 Eu".into(),
+            url: "{{base_url}}/me".into(),
+            scripts: Some(Scripts {
+                pre: Some(r#"req.setHeader("X-Trace", "t1");"#.into()),
+                post: Some(
+                    r#"test("mandou o token", () => {
+                         expect(res.json().headers.authorization).toBe("Bearer tok-ana");
+                         expect(res.json().headers["x-trace"]).toBe("t1");
+                       });"#
+                        .into(),
+                ),
+            }),
+            ..Default::default()
+        };
+        s.create_request(&api, &login).unwrap();
+        s.create_request(&api, &me).unwrap();
+
+        let report = s.run(&api, None).await.unwrap();
+        assert!(report.passed, "{report:#?}");
+        assert_eq!(
+            (report.requests, report.tests, report.failed_tests),
+            (2, 2, 0)
+        );
+
+        // Token novo vai para o arquivo secreto.
+        let e = s.read_environment("dev").unwrap();
+        let tok = e.variables.iter().find(|v| v.key == "token").unwrap();
+        assert_eq!((tok.value.as_str(), tok.secret), ("tok-ana", true));
+    }
+
+    #[tokio::test]
+    async fn relatorio_aponta_falhas() {
+        let (s, events) = session_with_ws();
+        let base = echo_server().await;
+        let ok = Request {
+            name: "a".into(),
+            url: format!("{base}/status/200"),
+            scripts: Some(Scripts {
+                post: Some("expect(res.status).toBe(200)".into()),
+                pre: None,
+            }),
+            ..Default::default()
+        };
+        let bad = Request {
+            name: "b".into(),
+            url: format!("{base}/status/500"),
+            scripts: Some(Scripts {
+                post: Some("expect(res.status).toBe(200)".into()),
+                pre: None,
+            }),
+            ..Default::default()
+        };
+        let broken = Request {
+            name: "c".into(),
+            url: "http://127.0.0.1:1/nada".into(),
+            ..Default::default()
+        };
+        for r in [&ok, &bad, &broken] {
+            s.create_request("", r).unwrap();
+        }
+        let report = s.run("", None).await.unwrap();
+        assert!(!report.passed);
+        assert_eq!(report.failed_requests, 2);
+        assert_eq!(report.failed_tests, 1);
+        assert!(
+            report.items[2]
+                .error
+                .as_ref()
+                .unwrap()
+                .contains("falha na requisição")
+        );
+        let ev = events.lock().unwrap();
+        assert_eq!(ev.iter().filter(|e| *e == "run_progress").count(), 3);
+        assert_eq!(ev.last().unwrap(), "run_finished");
+    }
+
+    #[tokio::test]
+    async fn erro_no_pre_script_nao_envia() {
+        let (s, _) = session_with_ws();
+        let req = Request {
+            url: "http://127.0.0.1:1".into(),
+            scripts: Some(Scripts {
+                pre: Some("vars.set('a', 1); throw new Error('parou')".into()),
+                post: None,
+            }),
+            ..Default::default()
+        };
+        let o = s.send(None, req).await;
+        assert!(o.response.is_none());
+        assert!(o.error.unwrap().contains("pré-script: parou"));
+        assert_eq!(s.runtime_vars()["a"], "1");
+    }
+
+    #[tokio::test]
+    async fn requisicao_avulsa_sem_workspace() {
+        let s = Session::new();
+        let base = echo_server().await;
+        let o = s
+            .send(
+                None,
+                Request {
+                    url: format!("{base}/x"),
+                    ..Default::default()
+                },
+            )
+            .await;
+        assert_eq!(o.response.unwrap().status, 200);
+        assert!(s.tree().is_err());
+    }
+}

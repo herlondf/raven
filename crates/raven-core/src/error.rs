@@ -25,4 +25,34 @@ pub enum Error {
         path: PathBuf,
         source: serde_yaml_ng::Error,
     },
+
+    #[error("nenhum workspace aberto")]
+    NoWorkspace,
+
+    #[error("não é um workspace do Raven (falta raven.yaml): {0}")]
+    NotAWorkspace(PathBuf),
+
+    #[error("caminho inválido: {0}")]
+    InvalidPath(String),
+
+    #[error("não encontrado: {0}")]
+    NotFound(String),
+
+    #[error("já existe: {0}")]
+    AlreadyExists(String),
+
+    #[error("erro no script: {0}")]
+    Script(String),
+
+    #[error("{0}")]
+    Other(String),
+}
+
+impl Error {
+    pub(crate) fn io(path: impl Into<PathBuf>, source: std::io::Error) -> Self {
+        Error::Io {
+            path: path.into(),
+            source,
+        }
+    }
 }

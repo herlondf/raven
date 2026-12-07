@@ -1,0 +1,82 @@
+//! Ajudas para os testes.
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+static N: AtomicU32 = AtomicU32::new(0);
+
+/// Pasta temporária nova e vazia.
+pub fn tempdir(tag: &str) -> PathBuf {
+    let n = N.fetch_add(1, Ordering::SeqCst);
+    let dir = std::env::temp_dir().join(format!("raven-{tag}-{}-{n}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// Servidor HTTP de teste. Responde JSON com o que recebeu:
+/// `{"method", "path", "headers": {minúsculo: valor}, "body"}`.
+/// `/status/NNN` responde com esse status.
+pub async fn echo_server() -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut sock, _)) = listener.accept().await else {
+                return;
+            };
+            tokio::spawn(async move {
+                let mut buf = Vec::new();
+                let mut chunk = [0u8; 8192];
+                let head_end = loop {
+                    let n = sock.read(&mut chunk).await.unwrap_or(0);
+                    if n == 0 {
+                        return;
+                    }
+                    buf.extend_from_slice(&chunk[..n]);
+                    if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                        break i + 4;
+                    }
+                };
+                let head = String::from_utf8_lossy(&buf[..head_end]).into_owned();
+                let mut lines = head.lines();
+                let mut first = lines.next().unwrap().split(' ');
+                let method = first.next().unwrap().to_string();
+                let path = first.next().unwrap().to_string();
+                let mut headers = serde_json::Map::new();
+                for l in lines {
+                    if let Some((k, v)) = l.split_once(':') {
+                        headers.insert(k.trim().to_lowercase(), v.trim().into());
+                    }
+                }
+                let len: usize = headers
+                    .get("content-length")
+                    .and_then(|v| v.as_str()?.parse().ok())
+                    .unwrap_or(0);
+                while buf.len() < head_end + len {
+                    let n = sock.read(&mut chunk).await.unwrap_or(0);
+                    if n == 0 {
+                        break;
+                    }
+                    buf.extend_from_slice(&chunk[..n]);
+                }
+                let body = String::from_utf8_lossy(&buf[head_end..]).into_owned();
+                let status: u16 = path
+                    .strip_prefix("/status/")
+                    .and_then(|s| s.parse().ok())
+                    .unwrap_or(200);
+                let out = serde_json::json!({
+                    "method": method, "path": path, "headers": headers, "body": body,
+                })
+                .to_string();
+                let res = format!(
+                    "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{out}",
+                    out.len()
+                );
+                let _ = sock.write_all(res.as_bytes()).await;
+            });
+        }
+    });
+    format!("http://{addr}")
+}
