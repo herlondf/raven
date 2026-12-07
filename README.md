@@ -35,10 +35,10 @@ Fase 0 da proposta (esqueleto). **Nada foi compilado nem executado ainda.**
 - O app foi gerado com `create-tauri-app` (template `svelte-ts`) e renomeado para `raven`.
 - `crates/raven-core` tem só `resolve_vars` (troca `{{variavel}}`) com testes. Os testes nunca rodaram.
 - O app ainda não usa o `raven-core`. A tela é a do template (`greet`).
-- Não há `package-lock.json`. Ele aparece no primeiro `npm install`.
+- `package-lock.json` já existe. O `Cargo.lock` aparece no primeiro build.
 
 Próximos passos:
 
 1. Rodar `cargo test` e `npm run tauri dev`. Corrigir o que quebrar.
-2. Commitar o `package-lock.json` e o `Cargo.lock`.
+2. Commitar o `Cargo.lock`.
 3. Começar a fase 1 da proposta (requisição básica).
