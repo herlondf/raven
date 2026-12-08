@@ -3,6 +3,7 @@
   import Icon from "$lib/components/Icon.svelte";
   import CodeDialog from "$lib/components/CodeDialog.svelte";
   import CompareDialog from "$lib/components/CompareDialog.svelte";
+  import GitDialog from "$lib/components/GitDialog.svelte";
   import Modal from "$lib/components/Modal.svelte";
   import ContextMenu from "$lib/components/ContextMenu.svelte";
   import Palette from "$lib/components/Palette.svelte";
@@ -36,6 +37,10 @@
   onMount(() => {
     ui.init();
     store.init();
+    // Commit ou checkout feito no terminal aparece ao voltar para a janela.
+    const onFocus = () => store.refreshGit();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
   });
 
   const tab = $derived(store.activeTab);
@@ -222,6 +227,7 @@
 <Palette />
 <CodeDialog />
 <CompareDialog />
+<GitDialog />
 <ContextMenu />
 <Toasts />
 

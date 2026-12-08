@@ -6,6 +6,8 @@ import { listen } from "@tauri-apps/api/event";
 import { api, saveDialog } from "./api";
 import { recordFrom, rowsFrom } from "./format";
 import type {
+  GitFileState,
+  GitStatus,
   Auth,
   RequestOptions,
   RunOptions,
@@ -250,6 +252,26 @@ class Store {
   lastImport = $state<ImportReport | null>(null);
   /** Muda quando os cookies podem ter mudado (envio ou limpeza). */
   cookieVersion = $state(0);
+  /** Git do workspace (null: ainda não leu ou deu erro). */
+  git = $state<GitStatus | null>(null);
+  /** Painel de commit aberto. */
+  gitOpen = $state(false);
+  private gitTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Arquivo da árvore (relativo a collections/) → estado no git. Pastas herdam dos filhos. */
+  gitMarks = $derived.by(() => {
+    const m = new Map<string, GitFileState>();
+    for (const f of this.git?.files ?? []) {
+      if (!f.path.startsWith("collections/")) continue;
+      const rel = f.path.slice("collections/".length);
+      m.set(rel, f.status);
+      const parts = rel.split("/");
+      for (let i = 1; i < parts.length; i++) {
+        const dir = parts.slice(0, i).join("/");
+        if (!m.has(dir)) m.set(dir, "modified");
+      }
+    }
+    return m;
+  });
   /** Muda a cada alteração na árvore (arquivos de requisição ou pasta). */
   treeVersion = $state(0);
   historyVersion = $state(0);
@@ -303,8 +325,19 @@ class Store {
     }
   }
 
+  /** Relê o status do git (agrupa chamadas seguidas). */
+  refreshGit() {
+    clearTimeout(this.gitTimer);
+    this.gitTimer = setTimeout(async () => {
+      if (!this.workspace) return void (this.git = null);
+      this.git = await api.gitStatus().catch(() => null);
+    }, 250);
+  }
+
   private async loadWorkspace(info: WorkspaceInfo) {
     this.workspace = info;
+    this.git = null;
+    this.refreshGit();
     this.environments = info.environments;
     this.activeEnv = info.active_environment;
     this.tabs = [];
@@ -415,7 +448,11 @@ class Store {
       case "cookies_changed":
         this.cookieVersion++;
         break;
+      case "git_changed":
+        this.refreshGit();
+        break;
       case "tree_changed":
+        this.refreshGit();
         this.treeVersion++;
         this.refreshVars(true);
         await this.refreshTree();
@@ -423,6 +460,7 @@ class Store {
         this.mock = await api.mockStatus().catch(() => this.mock);
         break;
       case "environments_changed":
+        this.refreshGit();
         this.environments = await api.listEnvironments().catch(() => this.environments);
         if (!this.envSelected || !this.environments.includes(this.envSelected)) {
           this.envSelected = e.name ?? this.activeEnv ?? this.environments[0] ?? null;

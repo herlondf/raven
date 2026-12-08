@@ -394,6 +394,37 @@ fn parse_curl(curl: String) -> CmdResult<Request> {
     raven_core::curl::parse(&curl).map_err(err)
 }
 
+// ---------- git ----------
+
+#[tauri::command]
+async fn git_status(state: State<'_, AppState>) -> CmdResult<raven_core::git::Status> {
+    // O git pode demorar em repositórios grandes: fora da thread da tela.
+    let s = state.session.clone();
+    tauri::async_runtime::spawn_blocking(move || s.git_status())
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(err)
+}
+
+#[tauri::command]
+fn git_diff(state: State<'_, AppState>, file: String) -> CmdResult<Vec<raven_core::diff::Line>> {
+    state.session.git_diff(&file).map_err(err)
+}
+
+#[tauri::command]
+fn git_commit(
+    state: State<'_, AppState>,
+    message: String,
+    files: Vec<String>,
+) -> CmdResult<String> {
+    state.session.git_commit(&message, &files).map_err(err)
+}
+
+#[tauri::command]
+fn git_init(state: State<'_, AppState>) -> CmdResult<()> {
+    state.session.git_init().map_err(err)
+}
+
 // ---------- comparar respostas ----------
 
 #[tauri::command]
@@ -825,6 +856,10 @@ pub fn run() {
             run_collection,
             load_run_data,
             graphql_schema,
+            git_status,
+            git_diff,
+            git_commit,
+            git_init,
             compare_history,
             compare_environments,
             stream_open,

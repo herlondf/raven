@@ -168,6 +168,18 @@ pub fn list() -> Vec<Value> {
             &["path", "changes"],
         ),
         tool(
+            "git",
+            "Git do workspace",
+            "Git da pasta do workspace (usa o git da máquina). action: status (branch, arquivos mudados, commits recentes), diff (file: caminho relativo ao workspace, contra o último commit) ou commit (message; files opcional, senão tudo do workspace). Não faz push.",
+            json!({
+                "action": { "type": "string", "enum": ["status", "diff", "commit"] },
+                "file": { "type": "string" },
+                "message": { "type": "string" },
+                "files": { "type": "array", "items": { "type": "string" } }
+            }),
+            &["action"],
+        ),
+        tool(
             "compare_responses",
             "Comparar respostas",
             "Compara duas respostas: a mesma requisição em dois ambientes (environments: [a, b], manda as duas) ou dois itens do histórico (history_ids: [a, b]). Devolve status, tempos, headers diferentes e o diff do corpo (estilo diff -u). JSON é comparado sem ligar para a ordem das chaves.",
@@ -572,6 +584,47 @@ pub async fn call(session: &Arc<Session>, name: &str, args: Value) -> R {
             s.open_request(&path)?;
             Ok(json!({ "path": path, "request": req }))
         }
+        "git" => match str_arg(&args, "action").unwrap_or("status") {
+            "status" => Ok(serde_json::to_value(s.git_status()?).unwrap_or_default()),
+            "diff" => {
+                let file = str_arg(&args, "file")
+                    .ok_or_else(|| CallError::Failed("informe file".into()))?;
+                let lines = s.git_diff(file)?;
+                let c = raven_core::diff::Comparison {
+                    a: side("HEAD"),
+                    b: side("disco"),
+                    headers: Vec::new(),
+                    added: lines
+                        .iter()
+                        .filter(|l| l.op == raven_core::diff::Op::Add)
+                        .count(),
+                    removed: lines
+                        .iter()
+                        .filter(|l| l.op == raven_core::diff::Op::Del)
+                        .count(),
+                    same: false,
+                    body: lines,
+                };
+                Ok(
+                    json!({ "added": c.added, "removed": c.removed, "diff": raven_core::diff::unified(&c, 400) }),
+                )
+            }
+            "commit" => {
+                let message = str_arg(&args, "message")
+                    .ok_or_else(|| CallError::Failed("informe message".into()))?;
+                let files: Vec<String> = args
+                    .get("files")
+                    .and_then(Value::as_array)
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|v| v.as_str().map(String::from))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                Ok(json!({ "commit": s.git_commit(message, &files)? }))
+            }
+            other => Err(CallError::Failed(format!("action desconhecida: {other}"))),
+        },
         "compare_responses" => {
             let c = if let Some(ids) = args.get("history_ids").and_then(Value::as_array) {
                 let id = |i: usize| ids.get(i).and_then(Value::as_i64);
@@ -905,4 +958,14 @@ fn outcome_json(o: &SendOutcome) -> Value {
         "logs": o.logs,
         "passed": o.passed(),
     })
+}
+
+fn side(label: &str) -> raven_core::diff::Side {
+    raven_core::diff::Side {
+        label: label.into(),
+        status: None,
+        elapsed_ms: None,
+        size: None,
+        error: None,
+    }
 }

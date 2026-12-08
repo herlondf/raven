@@ -9,6 +9,7 @@ pub mod data;
 pub mod diff;
 mod error;
 pub mod file;
+pub mod git;
 pub mod graphql;
 pub mod history;
 pub mod http;

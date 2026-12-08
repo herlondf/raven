@@ -247,6 +247,25 @@ export interface MonitorState {
   results: MonitorResult[];
 }
 
+export type GitFileState = "modified" | "added" | "deleted" | "renamed" | "untracked";
+
+export interface GitFile {
+  path: string;
+  status: GitFileState;
+  staged: boolean;
+  from?: string;
+}
+
+export interface GitStatus {
+  available: boolean;
+  repo: boolean;
+  branch: string | null;
+  ahead: number | null;
+  behind: number | null;
+  files: GitFile[];
+  recent: { hash: string; subject: string; author: string; when: string }[];
+}
+
 export interface DiffLine {
   op: "same" | "add" | "del";
   a?: number;
@@ -315,6 +334,7 @@ export type RavenEvent =
   | { type: "workspace_opened"; info: WorkspaceInfo }
   | { type: "workspace_closed" }
   | { type: "tree_changed" }
+  | { type: "git_changed" }
   | { type: "cookies_changed" }
   | { type: "stream_message"; id: string; message: StreamMessage }
   | { type: "stream_state"; info: StreamInfo }

@@ -28,6 +28,8 @@ pub enum Event {
     },
     WorkspaceClosed,
     TreeChanged,
+    /// Commit feito (pela tela ou pela IA): a tela relê o status do git.
+    GitChanged,
     /// Cookies apagados pela tela ou pela IA (os que chegam vêm junto com RequestSent).
     CookiesChanged,
     /// Mensagem nova numa conexão WebSocket/SSE.
@@ -1375,6 +1377,35 @@ impl Session {
             Some(h) => h.list(root.as_deref(), limit),
             None => Ok(Vec::new()),
         }
+    }
+
+    // ---------- git ----------
+
+    fn ws_root(&self) -> Result<std::path::PathBuf, Error> {
+        self.info()
+            .map(|i| i.root)
+            .ok_or_else(|| Error::Other("nenhum workspace aberto".into()))
+    }
+
+    pub fn git_status(&self) -> Result<crate::git::Status, Error> {
+        Ok(crate::git::status(&self.ws_root()?))
+    }
+
+    /// Diff de um arquivo do workspace contra o último commit.
+    pub fn git_diff(&self, file: &str) -> Result<Vec<crate::diff::Line>, Error> {
+        crate::git::diff(&self.ws_root()?, file)
+    }
+
+    pub fn git_commit(&self, message: &str, files: &[String]) -> Result<String, Error> {
+        let hash = crate::git::commit(&self.ws_root()?, message, files)?;
+        self.emit(Event::GitChanged);
+        Ok(hash)
+    }
+
+    pub fn git_init(&self) -> Result<(), Error> {
+        crate::git::init(&self.ws_root()?)?;
+        self.emit(Event::GitChanged);
+        Ok(())
     }
 
     /// Compara duas respostas do histórico.

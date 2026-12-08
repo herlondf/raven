@@ -152,6 +152,30 @@
       </div>
     {/if}
   </nav>
+
+  {#if store.git?.available}
+    {@const g = store.git}
+    <div class="gitbar" data-testid="git-bar">
+      {#if g.repo}
+        <button class="gitbtn" onclick={() => (store.gitOpen = true)} title="Mudanças e commit">
+          <Icon name="git" size={14} />
+          <span class="mono b">{g.branch ?? "sem branch"}</span>
+          {#if g.ahead}<span class="muted">↑{g.ahead}</span>{/if}
+          {#if g.behind}<span class="muted">↓{g.behind}</span>{/if}
+          <span class="spacer"></span>
+          {#if g.files.length}
+            <span class="changes" data-testid="git-changes">{g.files.length} mudança{g.files.length > 1 ? "s" : ""}</span>
+          {:else}
+            <span class="muted"><Icon name="check" size={12} /></span>
+          {/if}
+        </button>
+      {:else}
+        <button class="gitbtn" onclick={() => api.gitInit().catch((e) => store.toast("error", String(e)))} title="git init na pasta do workspace">
+          <Icon name="git" size={14} /><span class="muted">Sem git</span><span class="spacer"></span><span class="link">Iniciar</span>
+        </button>
+      {/if}
+    </div>
+  {/if}
 </aside>
 
 <style>
@@ -311,6 +335,47 @@
     overflow: auto;
     padding-bottom: 12px;
     border-radius: var(--radius);
+  }
+
+  .gitbar {
+    border-top: 1px solid var(--border);
+    padding: 6px 8px;
+  }
+
+  .gitbtn {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 6px;
+    font: inherit;
+    font-size: 12px;
+    color: var(--muted);
+    background: none;
+    border: 0;
+    border-radius: var(--radius);
+    cursor: pointer;
+  }
+
+  .gitbtn:hover {
+    background: var(--surface);
+    color: var(--text);
+  }
+
+  .gitbtn .b {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 120px;
+  }
+
+  .gitbtn .changes {
+    color: var(--warn);
+    font-weight: 600;
+  }
+
+  .gitbtn .link {
+    color: var(--accent);
   }
 
   .tree.root-over {

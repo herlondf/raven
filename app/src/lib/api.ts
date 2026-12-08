@@ -48,6 +48,10 @@ export const api = {
   deleteCookies: (domain: string | null, name: string | null) => invoke<number>("delete_cookies", { domain, name }),
   networkConfig: () => invoke<T.NetworkConfig>("network_config"),
   setNetworkConfig: (network: T.NetworkConfig) => invoke<void>("set_network_config", { network }),
+  gitStatus: () => invoke<T.GitStatus>("git_status"),
+  gitDiff: (file: string) => invoke<T.DiffLine[]>("git_diff", { file }),
+  gitCommit: (message: string, files: string[]) => invoke<string>("git_commit", { message, files }),
+  gitInit: () => invoke<void>("git_init"),
   compareHistory: (a: number, b: number, sortKeys: boolean) => invoke<T.Comparison>("compare_history", { a, b, sortKeys }),
   compareEnvironments: (path: string | null, request: T.Request, envA: string, envB: string, sortKeys: boolean) =>
     invoke<T.Comparison>("compare_environments", { path, request, envA, envB, sortKeys }),

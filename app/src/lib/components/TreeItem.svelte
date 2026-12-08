@@ -30,6 +30,7 @@
   let open = $state(true);
   const filtering = $derived(store.treeFilter.trim() !== "");
   const expanded = $derived(open || filtering);
+  const mark = $derived(store.gitMarks.get(node.path));
   const active = $derived(node.kind === "request" && store.activeTab?.path === node.path);
   const count = $derived(node.kind === "folder" ? countRequests(node) : 0);
   const dropHere = $derived(drag.path !== null && drag.over === node.path);
@@ -150,6 +151,7 @@
       <span class="method" style:--m={methodColor(node.method)}>{node.method === "DELETE" ? "DEL" : node.method}</span>
       <span class="name"><Highlight text={node.name} query={store.treeFilter} /></span>
     {/if}
+    {#if mark}<span class="git-dot {mark}" title={mark === "untracked" || mark === "added" ? "Novo (fora do último commit)" : mark === "deleted" ? "Apagado" : "Alterado desde o último commit"}></span>{/if}
     <button
       class="more"
       tabindex="-1"
@@ -247,6 +249,24 @@
   .ficon {
     display: inline-flex;
     color: var(--muted);
+  }
+
+  .git-dot {
+    flex: none;
+    width: 7px;
+    height: 7px;
+    margin: 0 4px;
+    border-radius: 50%;
+    background: var(--warn);
+  }
+
+  .git-dot.untracked,
+  .git-dot.added {
+    background: var(--ok);
+  }
+
+  .git-dot.deleted {
+    background: var(--danger);
   }
 
   .count {
