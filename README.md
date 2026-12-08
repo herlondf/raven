@@ -196,3 +196,8 @@ Prioridade das variáveis: workspace < pasta < ambiente < `vars.set` dos scripts
 - Auth OAuth 2, Digest e AWS do Postman não são convertidas (vira aviso).
 - Webhook de serviço externo precisa de túnel (`cloudflared`, `ngrok`).
 - gRPC e GraphQL nativo ficaram fora (corpo GraphQL do Postman vira JSON).
+
+## Créditos
+
+Ícone baseado no "Bird 81" do [SVG Repo](https://www.svgrepo.com/svg/232033/bird), recolorido.
+Vectors and icons by [SVG Repo](https://www.svgrepo.com). Detalhes da licença em [assets/README.md](./assets/README.md).
