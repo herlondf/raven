@@ -160,9 +160,8 @@ fn set_recording(state: State<'_, AppState>, enabled: bool) {
 
 #[tauri::command]
 async fn open_workspace(state: State<'_, AppState>, path: PathBuf) -> CmdResult<WorkspaceInfo> {
-    let info = state.session.open_workspace(&path).map_err(err)?;
-    state.remember_workspace(&info.root);
-    Ok(info)
+    // Os recentes são atualizados no evento WorkspaceOpened (ver `setup`).
+    state.session.open_workspace(&path).map_err(err)
 }
 
 #[tauri::command]
@@ -172,9 +171,7 @@ async fn create_workspace(
     name: String,
 ) -> CmdResult<WorkspaceInfo> {
     std::fs::create_dir_all(&path).map_err(err)?;
-    let info = state.session.create_workspace(&path, &name).map_err(err)?;
-    state.remember_workspace(&info.root);
-    Ok(info)
+    state.session.create_workspace(&path, &name).map_err(err)
 }
 
 #[tauri::command]
@@ -549,6 +546,12 @@ pub fn run() {
                     && !session_for_events.upgrade().is_some_and(|s| s.recording())
                 {
                     notify_monitor(&handle, result);
+                }
+                // Workspace aberto por qualquer caminho (tela, MCP, CLI) entra nos recentes.
+                if let Event::WorkspaceOpened { info } = event
+                    && let Some(state) = handle.try_state::<AppState>()
+                {
+                    state.remember_workspace(&info.root);
                 }
                 let _ = handle.emit("raven", event);
             }));

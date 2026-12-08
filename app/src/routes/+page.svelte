@@ -56,6 +56,18 @@
     document.title = [t ? `${isDirty(t) ? "• " : ""}${t.name}` : null, ws, "Raven"].filter(Boolean).join(" — ");
   });
 
+  function envMenu(e: MouseEvent) {
+    store.openMenu(e, [
+      { label: "Nenhum", icon: store.activeEnv === null ? "check" : undefined, run: () => store.setEnvironment(null) },
+      ...store.environments.map((name) => ({
+        label: name,
+        icon: store.activeEnv === name ? "check" : "globe",
+        run: () => store.setEnvironment(name),
+      })),
+      { label: "Editar ambientes…", icon: "environments", separator: true, run: () => (store.view = "environments") },
+    ]);
+  }
+
   function onKeydown(e: KeyboardEvent) {
     if (store.dialog) return;
     const mod = e.ctrlKey || e.metaKey;
@@ -169,17 +181,32 @@
 
     <footer class="status" data-testid="statusbar">
       {#if store.workspace}
-        <span data-testid="status-env">ambiente: <strong>{store.activeEnv ?? "nenhum"}</strong></span>
-        {#if store.mock?.running}<span class="on" data-testid="status-mock">mock :{store.mock.port}</span>{/if}
-        {#if store.webhook?.running}<span class="on" data-testid="status-webhook">webhook :{store.webhook.port}</span>{/if}
-        {#if store.monitors.some((m) => m.running)}<span>{store.monitors.filter((m) => m.running).length} monitor(es)</span>{/if}
+        <button class="sb" onclick={envMenu} title="Trocar de ambiente" data-testid="status-env">
+          <Icon name="globe" size={13} />
+          <span class:none={!store.activeEnv}>{store.activeEnv ?? "sem ambiente"}</span>
+          <Icon name="caret-up-down" size={11} />
+        </button>
+        {#if store.mock?.running}<button class="sb on" onclick={() => (store.view = "mock")} data-testid="status-mock">mock :{store.mock.port}</button>{/if}
+        {#if store.webhook?.running}<button class="sb on" onclick={() => (store.view = "webhook")} data-testid="status-webhook">webhook :{store.webhook.port}</button>{/if}
+        {#if store.monitors.some((m) => m.running)}
+          <button class="sb on" onclick={() => (store.view = "monitors")}>{store.monitors.filter((m) => m.running).length} monitor(es)</button>
+        {/if}
       {:else}
-        <span>sem workspace</span>
+        <span class="sb">sem workspace</span>
       {/if}
       <span class="spacer"></span>
       {#if store.aiActivity}<span class="ai" data-testid="status-ai">IA {store.aiActivity.text}</span>{/if}
-      {#if store.mcp?.running}<span class="on" data-testid="status-mcp">MCP ligado</span>{/if}
       {#if store.recording}<span class="rec" data-testid="status-recording">● gravando</span>{/if}
+      {#if store.mcp?.running}<button class="sb on" onclick={() => (store.view = "settings")} data-testid="status-mcp">MCP ligado</button>{/if}
+      {#if ui.zoom !== 1}<button class="sb" onclick={() => ui.zoomReset()} title="Voltar a 100% (Ctrl+0)">{Math.round(ui.zoom * 100)}%</button>{/if}
+      <button
+        class="sb"
+        onclick={() => (ui.theme = ui.resolved === "light" ? "dark" : "light")}
+        title={ui.resolved === "light" ? "Tema escuro" : "Tema claro"}
+        aria-label="Alternar tema"
+        data-testid="status-theme"><Icon name={ui.resolved === "light" ? "moon" : "sun"} size={13} /></button
+      >
+      <button class="sb" onclick={() => (store.palette = "commands")} title="Comandos (Ctrl+K)" aria-label="Comandos"><Icon name="command" size={13} /></button>
     </footer>
   </div>
 {/if}
@@ -283,12 +310,34 @@
     grid-column: 1 / -1;
     display: flex;
     align-items: center;
-    gap: 16px;
-    padding: 0 12px;
+    gap: 6px;
+    padding: 0 6px;
     font-size: 11.5px;
     color: var(--muted);
     background: var(--rail);
     border-top: 1px solid var(--border);
+  }
+
+  .sb {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 20px;
+    padding: 0 6px;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: inherit;
+    font: inherit;
+  }
+
+  button.sb:hover {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+
+  .sb .none {
+    color: var(--faint);
   }
 
   .status .on::before {

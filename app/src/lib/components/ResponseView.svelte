@@ -233,9 +233,8 @@
                   <button class="clear" onclick={() => (filter = "")} aria-label="Limpar filtro"><Icon name="x" size={12} /></button>
                 {/if}
               </label>
-            {:else}
-              <span class="spacer"></span>
             {/if}
+            <span class="spacer"></span>
             {#if mode === "pretty" || mode === "raw"}
               <button class="icon" title="Buscar (Ctrl+F)" onclick={() => editor?.openSearch()} data-testid="response-search"><Icon name="search" size={15} /></button>
             {/if}
@@ -464,6 +463,19 @@
     overflow: auto;
     display: flex;
     flex-direction: column;
+    container-type: inline-size;
+  }
+
+  /* Painel estreito: o filtro desce para uma linha só dele. */
+  @container (max-width: 560px) {
+    .filter {
+      order: 3;
+      flex-basis: 100%;
+    }
+
+    .body-bar .spacer {
+      flex: 1;
+    }
   }
 
   .body-bar {

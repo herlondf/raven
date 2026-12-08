@@ -2,6 +2,15 @@
   import { store } from "$lib/store.svelte";
   import { api, pickJson } from "$lib/api";
   import type { ImportReport } from "$lib/types";
+  import Icon from "$lib/components/Icon.svelte";
+  import { ui, type ThemeChoice } from "$lib/ui.svelte";
+
+  const themes: [ThemeChoice, string, string][] = [
+    ["system", "Sistema", "desktop"],
+    ["dark", "Escuro", "moon"],
+    ["light", "Claro", "sun"],
+    ["contrast", "Alto contraste", "eye"],
+  ];
 
   let port = $state(store.mcp?.port ?? 7717);
   let showToken = $state(false);
@@ -44,6 +53,36 @@
 <div class="view" data-testid="settings-view">
   <header class="view-head"><h2>Ajustes</h2></header>
   <div class="body">
+    <section class="card" data-testid="settings-appearance">
+      <h3>Aparência</h3>
+      <p class="hint">Vale só nesta máquina.</p>
+      <div class="prefs">
+        <span class="label">Tema</span>
+        <div class="segmented" role="radiogroup" aria-label="Tema">
+          {#each themes as [id, label, icon] (id)}
+            <button role="radio" aria-checked={ui.theme === id} onclick={() => (ui.theme = id)} data-testid="theme-{id}"><Icon name={icon} size={14} />{label}</button>
+          {/each}
+        </div>
+        <span class="label">Densidade</span>
+        <div class="segmented" role="radiogroup" aria-label="Densidade">
+          <button role="radio" aria-checked={ui.density === "comfortable"} onclick={() => (ui.density = "comfortable")}>Confortável</button>
+          <button role="radio" aria-checked={ui.density === "compact"} onclick={() => (ui.density = "compact")}>Compacta</button>
+        </div>
+        <span class="label">Resposta</span>
+        <div class="segmented" role="radiogroup" aria-label="Onde fica a resposta">
+          <button role="radio" aria-checked={ui.layout === "columns"} onclick={() => (ui.layout = "columns")}><Icon name="split-h" size={14} />Ao lado</button>
+          <button role="radio" aria-checked={ui.layout === "rows"} onclick={() => (ui.layout = "rows")}><Icon name="split-v" size={14} />Embaixo</button>
+        </div>
+        <span class="label">Zoom</span>
+        <div class="inline">
+          <button class="btn icon-btn" onclick={() => ui.zoomOut()} aria-label="Diminuir o zoom" title="Ctrl+-">−</button>
+          <span class="zoom mono">{Math.round(ui.zoom * 100)}%</span>
+          <button class="btn icon-btn" onclick={() => ui.zoomIn()} aria-label="Aumentar o zoom" title="Ctrl+=">+</button>
+          {#if ui.zoom !== 1}<button class="btn ghost" onclick={() => ui.zoomReset()}>100%</button>{/if}
+        </div>
+      </div>
+    </section>
+
     <section class="card">
       <h3>Importar do Postman</h3>
       <p class="hint">Collection (v2.1) ou ambiente exportado em JSON. O que não tiver equivalente aparece como aviso.</p>
@@ -147,6 +186,41 @@
   h3 {
     margin: 0 0 6px;
     font-size: 15px;
+  }
+
+  .prefs {
+    display: grid;
+    grid-template-columns: 90px 1fr;
+    align-items: center;
+    gap: 10px 14px;
+    margin-top: 12px;
+  }
+
+  .prefs .label {
+    color: var(--muted);
+    font-size: 12.5px;
+  }
+
+  .prefs .segmented {
+    justify-self: start;
+  }
+
+  .prefs .segmented button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .icon-btn {
+    width: 30px;
+    padding: 0;
+    justify-content: center;
+    font-size: 15px;
+  }
+
+  .zoom {
+    min-width: 4ch;
+    text-align: center;
   }
 
   .row {
