@@ -34,6 +34,8 @@ struct AppState {
     mcp: tokio::sync::Mutex<Option<McpServer>>,
     mcp_token: Mutex<String>,
     mcp_file: PathBuf,
+    /// Envios em andamento, pelo ticket que a tela mandou (para cancelar).
+    inflight: Mutex<std::collections::HashMap<String, Arc<tokio::sync::Notify>>>,
 }
 
 #[derive(Serialize)]
@@ -228,8 +230,31 @@ fn rename_item(state: State<'_, AppState>, path: String, name: String) -> CmdRes
 }
 
 #[tauri::command]
-fn delete_item(state: State<'_, AppState>, path: String) -> CmdResult<()> {
+fn delete_item(state: State<'_, AppState>, path: String) -> CmdResult<String> {
     state.session.delete(&path).map_err(err)
+}
+
+#[tauri::command]
+fn variables(
+    state: State<'_, AppState>,
+    path: Option<String>,
+) -> CmdResult<Vec<raven_core::VarInfo>> {
+    state.session.variables(path.as_deref()).map_err(err)
+}
+
+#[tauri::command]
+fn restore_item(state: State<'_, AppState>, trash_id: String) -> CmdResult<String> {
+    state.session.restore(&trash_id).map_err(err)
+}
+
+#[tauri::command]
+fn move_item(state: State<'_, AppState>, path: String, folder: String) -> CmdResult<String> {
+    state.session.move_item(&path, &folder).map_err(err)
+}
+
+#[tauri::command]
+fn duplicate_item(state: State<'_, AppState>, path: String) -> CmdResult<String> {
+    state.session.duplicate(&path).map_err(err)
 }
 
 #[tauri::command]
@@ -300,8 +325,73 @@ async fn send_request(
     state: State<'_, AppState>,
     path: Option<String>,
     request: Request,
+    ticket: Option<String>,
 ) -> CmdResult<SendOutcome> {
-    Ok(state.session.send(path.as_deref(), request).await)
+    let Some(ticket) = ticket else {
+        return Ok(state.session.send(path.as_deref(), request).await);
+    };
+    let cancel = Arc::new(tokio::sync::Notify::new());
+    state
+        .inflight
+        .lock()
+        .unwrap()
+        .insert(ticket.clone(), cancel.clone());
+    let r = tokio::select! {
+        o = state.session.send(path.as_deref(), request) => Ok(o),
+        _ = cancel.notified() => Err("cancelada".to_string()),
+    };
+    state.inflight.lock().unwrap().remove(&ticket);
+    r
+}
+
+/// Grava a resposta num arquivo escolhido pela pessoa: texto, ou os bytes
+/// originais (base64) quando o corpo não é texto.
+#[tauri::command]
+fn save_file(path: String, text: Option<String>, base64: Option<String>) -> CmdResult<()> {
+    let bytes = match (text, base64) {
+        (_, Some(b)) => decode_base64(&b).ok_or("base64 inválido")?,
+        (Some(t), None) => t.into_bytes(),
+        (None, None) => Vec::new(),
+    };
+    std::fs::write(&path, bytes).map_err(|e| format!("{path}: {e}"))
+}
+
+fn decode_base64(s: &str) -> Option<Vec<u8>> {
+    let val = |c: u8| -> Option<u32> {
+        Some(match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        } as u32)
+    };
+    let clean: Vec<u8> = s.bytes().filter(|c| !c.is_ascii_whitespace()).collect();
+    let mut out = Vec::with_capacity(clean.len() / 4 * 3);
+    for chunk in clean.chunks(4) {
+        let pad = chunk.iter().filter(|&&c| c == b'=').count();
+        let mut n = 0u32;
+        for (i, &c) in chunk.iter().enumerate() {
+            n |= if c == b'=' { 0 } else { val(c)? } << (18 - 6 * i);
+        }
+        out.push((n >> 16) as u8);
+        if pad < 2 {
+            out.push((n >> 8) as u8);
+        }
+        if pad < 1 {
+            out.push(n as u8);
+        }
+    }
+    Some(out)
+}
+
+/// Interrompe um envio em andamento (ver `send_request`).
+#[tauri::command]
+fn cancel_request(state: State<'_, AppState>, ticket: String) {
+    if let Some(n) = state.inflight.lock().unwrap().remove(&ticket) {
+        n.notify_one();
+    }
 }
 
 #[tauri::command]
@@ -479,6 +569,7 @@ pub fn run() {
                 mcp: tokio::sync::Mutex::new(None),
                 mcp_token: Mutex::new(token),
                 mcp_file: config_dir.join("mcp.json"),
+                inflight: Mutex::new(Default::default()),
             });
 
             let handle = app.handle().clone();
@@ -517,6 +608,12 @@ pub fn run() {
             create_folder,
             rename_item,
             delete_item,
+            restore_item,
+            cancel_request,
+            save_file,
+            variables,
+            move_item,
+            duplicate_item,
             folder_config,
             save_folder_config,
             import_postman,

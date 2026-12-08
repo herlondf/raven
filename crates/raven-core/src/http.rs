@@ -19,6 +19,10 @@ pub struct Response {
     pub size: usize,
     /// Do disparo até o corpo inteiro chegar.
     pub elapsed_ms: u64,
+    /// Corpo em base64 quando não é texto (imagem, PDF, zip...), para a tela
+    /// mostrar a prévia e salvar o arquivo como veio.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub body_base64: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -149,6 +153,7 @@ pub async fn send(
         body: String::from_utf8_lossy(&bytes).into_owned(),
         size: bytes.len(),
         elapsed_ms,
+        body_base64: std::str::from_utf8(&bytes).is_err().then(|| base64(&bytes)),
     })
 }
 
@@ -368,5 +373,41 @@ mod tests {
         };
         let res = send(&client(), &req, &vars(&[])).await.unwrap();
         assert_eq!(res.status, 200);
+    }
+}
+
+/// Base64 padrão (RFC 4648), sem depender de crate.
+pub fn base64(bytes: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for c in bytes.chunks(3) {
+        let n = (u32::from(c[0]) << 16)
+            | (u32::from(*c.get(1).unwrap_or(&0)) << 8)
+            | u32::from(*c.get(2).unwrap_or(&0));
+        out.push(T[(n >> 18) as usize & 63] as char);
+        out.push(T[(n >> 12) as usize & 63] as char);
+        out.push(if c.len() > 1 {
+            T[(n >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        out.push(if c.len() > 2 {
+            T[n as usize & 63] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+#[cfg(test)]
+mod base64_tests {
+    #[test]
+    fn codifica() {
+        assert_eq!(super::base64(b""), "");
+        assert_eq!(super::base64(b"f"), "Zg==");
+        assert_eq!(super::base64(b"fo"), "Zm8=");
+        assert_eq!(super::base64(b"foo"), "Zm9v");
+        assert_eq!(super::base64(&[0xff, 0xfe, 0x00, 0x10]), "//4AEA==");
     }
 }

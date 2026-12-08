@@ -43,6 +43,8 @@ export interface Response {
   body: string;
   size: number;
   elapsed_ms: number;
+  /** Corpo em base64 quando não é texto (imagem, PDF...). */
+  body_base64?: string;
 }
 
 export interface TestResult {
@@ -252,3 +254,12 @@ export interface Row {
 export type BodyMode = "none" | "json" | "text" | "form" | "multipart";
 
 export const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
+
+/** Variável como a requisição a enxerga (comando `variables`). */
+export interface VarInfo {
+  key: string;
+  value: string;
+  /** "workspace", "pasta X", "ambiente dev" ou "script (vars.set)". */
+  source: string;
+  secret: boolean;
+}

@@ -185,6 +185,7 @@ mod tests {
                 body: "{}".into(),
                 size: 2,
                 elapsed_ms: 5,
+                body_base64: None,
             }),
             error: None,
             tests: vec![],

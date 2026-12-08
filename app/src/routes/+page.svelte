@@ -2,6 +2,8 @@
   import { onMount } from "svelte";
   import Icon from "$lib/components/Icon.svelte";
   import Modal from "$lib/components/Modal.svelte";
+  import ContextMenu from "$lib/components/ContextMenu.svelte";
+  import Palette from "$lib/components/Palette.svelte";
   import RequestEditor from "$lib/components/RequestEditor.svelte";
   import Sidebar from "$lib/components/Sidebar.svelte";
   import TabBar from "$lib/components/TabBar.svelte";
@@ -16,6 +18,7 @@
   import WebhookView from "$lib/views/WebhookView.svelte";
   import Welcome from "$lib/views/Welcome.svelte";
   import { store, isDirty, type View } from "$lib/store.svelte";
+  import { ui } from "$lib/ui.svelte";
 
   const NAV: [View, string, string][] = [
     ["requests", "requests", "Requisições"],
@@ -29,6 +32,7 @@
   ];
 
   onMount(() => {
+    ui.init();
     store.init();
   });
 
@@ -36,6 +40,14 @@
 
   $effect(() => {
     document.body.classList.toggle("recording", store.recording);
+  });
+
+  // Variáveis da aba ativa (destaque e autocompletar de {{...}}).
+  $effect(() => {
+    void store.activeTab?.path;
+    void store.activeEnv;
+    void store.envVersion;
+    store.refreshVars();
   });
 
   $effect(() => {
@@ -49,6 +61,40 @@
     const mod = e.ctrlKey || e.metaKey;
     if (!mod) return;
     const key = e.key.toLowerCase();
+    if (key === "k" || (key === "p" && !e.shiftKey)) {
+      const mode = key === "k" ? "commands" : "requests";
+      store.palette = store.palette === mode ? null : mode;
+      e.preventDefault();
+      return;
+    }
+    if (store.palette || store.menu) return;
+    if (key === "l" && store.activeTab && store.view === "requests") {
+      const el = document.querySelector<HTMLInputElement>('[data-testid="url-input"]');
+      el?.focus();
+      el?.select();
+      e.preventDefault();
+      return;
+    }
+    if (key === "t" && e.shiftKey) {
+      store.reopenClosed();
+      e.preventDefault();
+      return;
+    }
+    if (key === "=" || key === "+") {
+      ui.zoomIn();
+      e.preventDefault();
+      return;
+    }
+    if (key === "-") {
+      ui.zoomOut();
+      e.preventDefault();
+      return;
+    }
+    if (key === "0") {
+      ui.zoomReset();
+      e.preventDefault();
+      return;
+    }
     const t = store.activeTab;
     if (key === "enter" && t) store.send(t);
     else if (key === "s" && t) {
@@ -139,6 +185,8 @@
 {/if}
 
 <Modal />
+<Palette />
+<ContextMenu />
 <Toasts />
 
 <style>
@@ -152,8 +200,8 @@
 
   .app {
     display: grid;
-    grid-template-columns: 48px 260px minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) 26px;
+    grid-template-columns: 48px 268px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) 24px;
     height: 100vh;
   }
 
@@ -165,7 +213,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 4px;
+    gap: 2px;
     padding: 8px 0;
     background: var(--rail);
     border-right: 1px solid var(--border);
@@ -180,7 +228,8 @@
     border: 0;
     border-radius: 8px;
     background: none;
-    color: var(--muted);
+    color: var(--faint);
+    transition: color 0.12s, background 0.12s;
   }
 
   .rail button:hover {
@@ -189,8 +238,19 @@
   }
 
   .rail button.active {
-    color: var(--accent);
-    background: var(--surface-2);
+    color: var(--accent-fg);
+    background: var(--accent-soft);
+  }
+
+  .rail button.active::before {
+    content: "";
+    position: absolute;
+    left: -6px;
+    top: 8px;
+    bottom: 8px;
+    width: 3px;
+    border-radius: 0 3px 3px 0;
+    background: var(--accent);
   }
 
   .live {
@@ -225,7 +285,7 @@
     align-items: center;
     gap: 16px;
     padding: 0 12px;
-    font-size: 12px;
+    font-size: 11.5px;
     color: var(--muted);
     background: var(--rail);
     border-top: 1px solid var(--border);
@@ -238,7 +298,7 @@
   }
 
   .status .ai {
-    color: var(--accent);
+    color: var(--accent-fg);
     max-width: 40ch;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -254,12 +314,4 @@
     flex: 1;
   }
 
-  kbd {
-    font-family: var(--mono);
-    font-size: 12px;
-    padding: 1px 5px;
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    background: var(--surface-2);
-  }
 </style>

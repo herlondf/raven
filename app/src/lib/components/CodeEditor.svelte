@@ -6,6 +6,7 @@
   import { bracketMatching, indentOnInput, syntaxHighlighting, HighlightStyle } from "@codemirror/language";
   import { tags } from "@lezer/highlight";
   import { json } from "@codemirror/lang-json";
+  import { search, searchKeymap, highlightSelectionMatches, openSearchPanel } from "@codemirror/search";
   import { javascript } from "@codemirror/lang-javascript";
 
   let {
@@ -26,6 +27,11 @@
 
   let host: HTMLDivElement;
   let view: EditorView | undefined;
+
+  /** Abre a busca (Ctrl+F dentro do editor faz o mesmo). */
+  export function openSearch() {
+    if (view) openSearchPanel(view);
+  }
 
   const highlight = HighlightStyle.define([
     { tag: tags.keyword, color: "var(--syn-keyword)" },
@@ -48,6 +54,28 @@
       backgroundColor: "var(--selection) !important",
     },
     ".cm-placeholder": { color: "var(--muted)" },
+    ".cm-panels": { backgroundColor: "var(--surface-2)", color: "var(--text)", borderColor: "var(--border)" },
+    ".cm-panels-top": { borderBottom: "1px solid var(--border)" },
+    ".cm-search": { fontFamily: "var(--font)", fontSize: "12.5px", padding: "6px 8px" },
+    ".cm-search input, .cm-search button, .cm-search label": { fontSize: "12.5px" },
+    ".cm-textfield": {
+      backgroundColor: "var(--surface)",
+      border: "1px solid var(--border-strong)",
+      borderRadius: "4px",
+      color: "var(--text)",
+      padding: "2px 6px",
+    },
+    ".cm-button": {
+      backgroundImage: "none",
+      backgroundColor: "var(--surface-3)",
+      border: "1px solid var(--border-strong)",
+      borderRadius: "4px",
+      color: "var(--text)",
+    },
+    ".cm-searchMatch": { backgroundColor: "color-mix(in srgb, var(--warn) 30%, transparent)" },
+    ".cm-searchMatch-selected": { backgroundColor: "color-mix(in srgb, var(--warn) 60%, transparent)" },
+    ".cm-selectionMatch": { backgroundColor: "var(--accent-soft)" },
+    ".cm-panel.cm-search [name=close]": { color: "var(--muted)" },
   });
 
   onMount(() => {
@@ -63,7 +91,26 @@
           bracketMatching(),
           indentOnInput(),
           syntaxHighlighting(highlight),
-          keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
+          search({ top: true }),
+          EditorState.phrases.of({
+            Find: "Buscar",
+            Replace: "Trocar",
+            next: "próximo",
+            previous: "anterior",
+            all: "todos",
+            "match case": "maiúsc./minúsc.",
+            regexp: "regex",
+            "by word": "palavra inteira",
+            replace: "trocar",
+            "replace all": "trocar todos",
+            close: "fechar",
+            "current match": "achado atual",
+            "on line": "na linha",
+            "Go to line": "Ir para a linha",
+            go: "ir",
+          }),
+          highlightSelectionMatches(),
+          keymap.of([...searchKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab]),
           EditorState.tabSize.of(2),
           EditorState.readOnly.of(readonly),
           EditorView.lineWrapping,

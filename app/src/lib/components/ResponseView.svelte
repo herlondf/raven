@@ -1,37 +1,120 @@
 <script lang="ts">
   import Icon from "$lib/components/Icon.svelte";
   import CodeEditor from "./CodeEditor.svelte";
+  import JsonTree from "./JsonTree.svelte";
   import type { SendOutcome } from "$lib/types";
+  import { store } from "$lib/store.svelte";
+  import { api, saveDialog } from "$lib/api";
+  import { queryJson } from "$lib/jpath";
   import { formatSize, formatTime, prettyJson, statusClass } from "$lib/format";
 
   let {
     outcome,
     sending,
+    elapsed = 0,
     canSaveExample,
     onSaveExample,
+    onCancel,
+    onAddTest,
   }: {
     outcome: SendOutcome | null;
     sending: boolean;
+    elapsed?: number;
     canSaveExample: boolean;
     onSaveExample: () => void;
+    onCancel?: () => void;
+    onAddTest?: (code: string) => void;
   } = $props();
 
   type Tab = "body" | "headers" | "tests" | "console" | "sent";
+  type Mode = "pretty" | "tree" | "raw" | "preview";
   let tab = $state<Tab>("body");
+  let mode = $state<Mode>("pretty");
+  let filter = $state("");
   let copied = $state(false);
+  let editor = $state<{ openSearch: () => void } | null>(null);
 
   const response = $derived(outcome?.response ?? null);
-  const contentType = $derived(
-    response?.headers.find((h) => h.name.toLowerCase() === "content-type")?.value ?? "",
-  );
-  const isJson = $derived(contentType.includes("json"));
-  const shownBody = $derived(response ? (isJson ? prettyJson(response.body) : response.body) : "");
+  const contentType = $derived(response?.headers.find((h) => h.name.toLowerCase() === "content-type")?.value ?? "");
+  const parsed = $derived.by(() => {
+    if (!response?.body || response.body_base64) return undefined;
+    try {
+      return JSON.parse(response.body) as unknown;
+    } catch {
+      return undefined;
+    }
+  });
+  const isJson = $derived(parsed !== undefined);
+  const isHtml = $derived(contentType.includes("html"));
+  const isImage = $derived(contentType.startsWith("image/") && !!response?.body_base64 || contentType.includes("svg"));
+  const isPdf = $derived(contentType.includes("pdf"));
+  const canPreview = $derived(isHtml || isImage || isPdf);
+  const binary = $derived(!!response?.body_base64);
+
+  const filtered = $derived.by((): { text: string; error?: string; count?: number } => {
+    if (!isJson || !filter.trim()) return { text: isJson ? JSON.stringify(parsed, null, 2) : (response?.body ?? "") };
+    try {
+      const r = queryJson(parsed, filter);
+      const v = r.multi ? r.values : r.values[0];
+      return { text: v === undefined ? "" : JSON.stringify(v, null, 2), count: r.values.length };
+    } catch (e) {
+      return { text: "", error: String((e as Error).message ?? e) };
+    }
+  });
+  /** A árvore mostra o que o filtro achou (ou o JSON inteiro). */
+  const treeView = $derived.by((): { value: unknown; prefix: string | null } => {
+    if (!filter.trim() || filtered.error) return { value: parsed, prefix: "$" };
+    try {
+      const r = queryJson(parsed, filter);
+      if (r.multi) return { value: r.values, prefix: null };
+      const f = filter.trim();
+      return { value: r.values[0], prefix: f.startsWith("$") ? f : "$" + (f.startsWith(".") || f.startsWith("[") ? "" : ".") + f };
+    } catch {
+      return { value: parsed, prefix: "$" };
+    }
+  });
+  const shownBody = $derived(mode === "raw" ? (response?.body ?? "") : isJson ? filtered.text : response?.body ? prettyJson(response.body) : "");
   const passed = $derived(outcome?.tests.filter((t) => t.passed).length ?? 0);
   const total = $derived(outcome?.tests.length ?? 0);
+  const previewSrc = $derived.by(() => {
+    if (!response) return "";
+    if (response.body_base64) return `data:${contentType.split(";")[0]};base64,${response.body_base64}`;
+    if (isImage) return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(response.body)}`;
+    return "";
+  });
 
-  // Resultado com testes: abre na aba de testes se algum falhou.
+  // Resultado com testes: abre na aba de testes se algum falhou. Modo padrão por tipo.
   $effect(() => {
     if (outcome && total && passed < total) tab = "tests";
+  });
+  $effect(() => {
+    void outcome;
+    if (mode === "preview" && !canPreview) mode = "pretty";
+    if (mode === "tree" && !isJson) mode = "pretty";
+    if (binary && canPreview) mode = "preview";
+  });
+
+  let filterInput = $state<HTMLInputElement | null>(null);
+
+  // Comandos da paleta (Palette.svelte → "raven:response").
+  $effect(() => {
+    const on = async (e: Event) => {
+      const d = (e as CustomEvent<{ mode?: Mode; focus?: string; save?: boolean }>).detail;
+      if (!response) return;
+      tab = "body";
+      if (d.mode) mode = d.mode;
+      if (d.focus === "filter" && isJson) {
+        if (mode !== "pretty" && mode !== "tree") mode = "pretty";
+        setTimeout(() => filterInput?.focus());
+      }
+      if (d.focus === "search") {
+        if (mode !== "pretty" && mode !== "raw") mode = "pretty";
+        setTimeout(() => editor?.openSearch());
+      }
+      if (d.save) saveToFile();
+    };
+    window.addEventListener("raven:response", on);
+    return () => window.removeEventListener("raven:response", on);
   });
 
   async function copyBody() {
@@ -39,14 +122,55 @@
     copied = true;
     setTimeout(() => (copied = false), 1200);
   }
+
+  async function saveToFile() {
+    if (!response) return;
+    const ext = isJson ? "json" : isHtml ? "html" : (contentType.split("/")[1]?.split(";")[0] ?? "txt");
+    const path = await saveDialog({ title: "Salvar resposta", defaultPath: `resposta.${ext}` });
+    if (!path) return;
+    await store.attempt(
+      () => api.saveFile(path, response.body_base64 ? null : shownBody, response.body_base64 ?? null),
+      `Salvo em ${path}`,
+    );
+  }
+
+  async function saveVar(name: string, value: string) {
+    const env = store.activeEnv;
+    if (!env) return;
+    const key = await store.ask(`Nome da variável no ambiente "${env}"`, name, "Guardar");
+    if (!key) return;
+    await store.attempt(async () => {
+      const e = await api.readEnvironment(env);
+      const existing = e.variables.find((v) => v.key === key);
+      if (existing) existing.value = value;
+      else e.variables.push({ key, value, secret: /token|secret|senha|password|key/i.test(key) });
+      await api.saveEnvironment(e);
+    }, `{{${key}}} guardada no ambiente "${env}"`);
+  }
+
+  function addTest(expr: string, value: unknown) {
+    const lit = JSON.stringify(value);
+    const matcher = value !== null && typeof value === "object" ? `toEqual(${lit})` : `toBe(${lit})`;
+    const name = expr.replace(/^res\.json\(\)\.?/, "") || "corpo";
+    onAddTest?.(`test(${JSON.stringify(`${name} confere`)}, () => expect(${expr}).${matcher});`);
+  }
 </script>
 
 <section class="response" data-testid="response-panel" aria-busy={sending}>
+  {#if sending}
+    <div class="sending" class:over={!!outcome}>
+      <span class="spinner" aria-hidden="true"></span>
+      <span>Enviando… <span class="mono">{(elapsed / 1000).toFixed(1)}s</span></span>
+      {#if onCancel}<button class="btn danger" onclick={onCancel} data-testid="response-cancel"><Icon name="stop" size={14} />Cancelar</button>{/if}
+    </div>
+  {/if}
   {#if !outcome}
-    {#if sending}
-      <p class="empty">Enviando…</p>
-    {:else}
-      <p class="empty">A resposta aparece aqui. <kbd>Ctrl</kbd> + <kbd>Enter</kbd> envia.</p>
+    {#if !sending}
+      <div class="placeholder">
+        <Icon name="send" size={34} />
+        <p>A resposta aparece aqui.</p>
+        <p class="keys"><kbd>Ctrl</kbd> <kbd>Enter</kbd> envia · <kbd>Ctrl</kbd> <kbd>S</kbd> salva · <kbd>Ctrl</kbd> <kbd>K</kbd> comandos</p>
+      </div>
     {/if}
   {:else}
     <header class="meta">
@@ -55,26 +179,25 @@
           {response.status}
           {response.status_text}
         </span>
-        <span class="stat" data-testid="response-time">{formatTime(response.elapsed_ms)}</span>
-        <span class="stat" data-testid="response-size">{formatSize(response.size)}</span>
+        <span class="chip" title="Tempo até o corpo inteiro chegar" data-testid="response-time"><Icon name="clock" size={13} />{formatTime(response.elapsed_ms)}</span>
+        <span class="chip" title="Tamanho do corpo" data-testid="response-size"><Icon name="database" size={13} />{formatSize(response.size)}</span>
       {:else}
         <span class="status server-error" data-testid="response-status">Sem resposta</span>
       {/if}
       {#if total}
-        <span class="tests-badge" class:fail={passed < total} data-testid="response-tests-summary">
-          {passed}/{total} testes
-        </span>
+        <button class="tests-badge" class:fail={passed < total} onclick={() => (tab = "tests")} data-testid="response-tests-summary">
+          <Icon name={passed < total ? "x-circle" : "check-circle"} size={13} />{passed}/{total} testes
+        </button>
       {/if}
-      {#if outcome.environment}<span class="stat">ambiente {outcome.environment}</span>{/if}
-      {#if sending}<span class="stat">enviando…</span>{/if}
+      {#if outcome.environment}<span class="chip"><Icon name="globe" size={13} />{outcome.environment}</span>{/if}
       <span class="spacer"></span>
       {#if response && canSaveExample}
-        <button class="link" onclick={onSaveExample} data-testid="response-save-example">Salvar como exemplo</button>
+        <button class="btn ghost small" onclick={onSaveExample} title="O mock server passa a responder com ela" data-testid="response-save-example"><Icon name="plus-circle" size={14} />Salvar como exemplo</button>
       {/if}
     </header>
 
     {#if outcome.error}
-      <div class="error" role="alert" data-testid="response-error">{outcome.error}</div>
+      <div class="error" role="alert" data-testid="response-error"><Icon name="warning" size={15} /><span>{outcome.error}</span></div>
     {/if}
 
     <div class="tabs" role="tablist">
@@ -89,20 +212,63 @@
         Console{#if outcome.logs.length}<span class="count">{outcome.logs.length}</span>{/if}
       </button>
       <button role="tab" aria-selected={tab === "sent"} onclick={() => (tab = "sent")} data-testid="response-tab-sent">Enviada</button>
-      <span class="spacer"></span>
-      {#if tab === "body" && response?.body}
-        <button onclick={copyBody} data-testid="response-copy">{copied ? "Copiado" : "Copiar"}</button>
-      {/if}
     </div>
 
     <div class="content">
       {#if tab === "body"}
-        {#if response?.body}
-          {#key shownBody}
-            <div class="body-wrap" data-sensitive>
-              <CodeEditor value={shownBody} language={isJson ? "json" : "text"} readonly testid="response-body" />
+        {#if response?.body || response?.body_base64}
+          <div class="body-bar">
+            <div class="segmented" role="radiogroup" aria-label="Como mostrar o corpo">
+              <button role="radio" aria-checked={mode === "pretty"} disabled={binary} onclick={() => (mode = "pretty")} data-testid="body-view-pretty">Formatado</button>
+              {#if isJson}<button role="radio" aria-checked={mode === "tree"} onclick={() => (mode = "tree")} data-testid="body-view-tree">Árvore</button>{/if}
+              <button role="radio" aria-checked={mode === "raw"} disabled={binary} onclick={() => (mode = "raw")} data-testid="body-view-raw">Bruto</button>
+              {#if canPreview}<button role="radio" aria-checked={mode === "preview"} onclick={() => (mode = "preview")} data-testid="body-view-preview">Prévia</button>{/if}
             </div>
-          {/key}
+            {#if isJson && mode !== "raw" && mode !== "preview"}
+              <label class="filter" class:bad={!!filtered.error}>
+                <Icon name="funnel" size={13} />
+                <input bind:this={filterInput} bind:value={filter} placeholder="Filtrar: $.data[0].id  ·  .itens[].nome  ·  $..id" spellcheck="false" data-testid="body-filter" />
+                {#if filter}
+                  <span class="fcount">{filtered.error ? "inválido" : `${filtered.count} achado(s)`}</span>
+                  <button class="clear" onclick={() => (filter = "")} aria-label="Limpar filtro"><Icon name="x" size={12} /></button>
+                {/if}
+              </label>
+            {:else}
+              <span class="spacer"></span>
+            {/if}
+            {#if mode === "pretty" || mode === "raw"}
+              <button class="icon" title="Buscar (Ctrl+F)" onclick={() => editor?.openSearch()} data-testid="response-search"><Icon name="search" size={15} /></button>
+            {/if}
+            <button class="icon" title={copied ? "Copiado" : "Copiar"} onclick={copyBody} disabled={binary} data-testid="response-copy"><Icon name={copied ? "check" : "copy"} size={15} /></button>
+            <button class="icon" title="Salvar em arquivo" onclick={saveToFile} data-testid="response-save-file"><Icon name="save" size={15} /></button>
+          </div>
+          {#if mode === "tree" && isJson}
+            <div class="tree" role="tree" data-sensitive data-testid="response-tree">
+              {#if treeView.value === undefined}
+                <p class="empty">O filtro não achou nada.</p>
+              {:else}
+                <JsonTree value={treeView.value} prefix={treeView.prefix} onFilter={(p) => (filter = p)} onSaveVar={saveVar} onAddTest={addTest} />
+              {/if}
+            </div>
+          {:else if mode === "preview"}
+            <div class="preview" data-sensitive data-testid="response-preview">
+              {#if isHtml && !binary}
+                <iframe title="Prévia da resposta" sandbox="" srcdoc={response.body}></iframe>
+              {:else if isPdf}
+                <iframe title="Prévia do PDF" src={previewSrc}></iframe>
+              {:else}
+                <div class="img"><img src={previewSrc} alt="Imagem da resposta" /></div>
+              {/if}
+            </div>
+          {:else if binary}
+            <p class="empty">Corpo binário ({contentType || "sem tipo"}, {formatSize(response.size)}). Use “Salvar em arquivo”.</p>
+          {:else}
+            {#key shownBody}
+              <div class="body-wrap" data-sensitive>
+                <CodeEditor bind:this={editor} value={shownBody} language={isJson ? "json" : "text"} readonly testid="response-body" />
+              </div>
+            {/key}
+          {/if}
         {:else}
           <p class="empty">{response ? "Resposta sem corpo." : "—"}</p>
         {/if}
@@ -121,14 +287,14 @@
           <ul class="tests" data-testid="response-tests">
             {#each outcome.tests as t, i (i)}
               <li class:fail={!t.passed} data-testid="test-result-{i}">
-                <span class="mark"><Icon name={t.passed ? "check" : "x"} size={15} /></span>
+                <span class="mark"><Icon name={t.passed ? "check-circle" : "x-circle"} size={16} /></span>
                 <span class="tname">{t.name}</span>
                 {#if t.error && !t.passed}<span class="terr mono">{t.error}</span>{/if}
               </li>
             {/each}
           </ul>
         {:else}
-          <p class="empty">Nenhum teste. Use <code>expect(res.status).toBe(200)</code> no pós-script.</p>
+          <p class="empty">Nenhum teste. Use <code>expect(res.status).toBe(200)</code> no pós-script, ou “Criar teste” num valor da Árvore.</p>
         {/if}
       {:else if tab === "console"}
         {#if outcome.logs.length}
@@ -157,38 +323,107 @@
 
 <style>
   .response {
+    position: relative;
     display: flex;
     flex-direction: column;
+    flex: 1;
     min-height: 0;
-    height: 100%;
     background: var(--surface);
+  }
+
+  .sending {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 28px;
+    color: var(--muted);
+  }
+
+  .sending.over {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    background: color-mix(in srgb, var(--surface) 80%, transparent);
+    backdrop-filter: blur(1px);
+  }
+
+  .spinner {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    border: 2px solid var(--border-strong);
+    border-top-color: var(--accent);
+    animation: spin 0.7s linear infinite;
+  }
+
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  .placeholder {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    color: var(--faint);
+    text-align: center;
+  }
+
+  .placeholder p {
+    margin: 6px 0 0;
+    color: var(--muted);
+  }
+
+  .placeholder .keys {
+    font-size: 12px;
+    color: var(--faint);
   }
 
   .meta {
     display: flex;
     align-items: center;
-    gap: 14px;
-    padding: 10px 12px;
+    gap: 8px;
+    padding: 8px 12px;
     border-bottom: 1px solid var(--border);
     flex-wrap: wrap;
+    min-height: 44px;
   }
 
   .status {
     font-weight: 700;
     font-variant-numeric: tabular-nums;
+    font-size: 12.5px;
+    padding: 3px 10px;
+    border-radius: 6px;
+    background: color-mix(in srgb, currentColor 14%, transparent);
   }
 
-  .stat {
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
     color: var(--muted);
     font-variant-numeric: tabular-nums;
-    font-size: 13px;
+    font-size: 12px;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: var(--surface-2);
   }
 
   .tests-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    border: 0;
     font-size: 12px;
     font-weight: 600;
-    padding: 2px 8px;
-    border-radius: 10px;
+    padding: 3px 8px;
+    border-radius: 6px;
     color: var(--ok);
     background: color-mix(in srgb, var(--ok) 14%, transparent);
   }
@@ -198,22 +433,24 @@
     background: color-mix(in srgb, var(--danger) 14%, transparent);
   }
 
+  .btn.small {
+    height: 26px;
+    padding: 0 8px;
+    font-size: 12.5px;
+  }
+
   .spacer {
     flex: 1;
   }
 
-  .link {
-    border: 0;
-    background: none;
-    color: var(--accent);
-    font-size: 13px;
-    padding: 0;
-  }
-
   .error {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
     margin: 10px 12px 0;
     padding: 8px 10px;
-    border: 1px solid var(--danger);
+    border: 1px solid color-mix(in srgb, var(--danger) 50%, transparent);
+    background: color-mix(in srgb, var(--danger) 10%, transparent);
     border-radius: var(--radius);
     color: var(--danger);
     font-family: var(--mono);
@@ -229,6 +466,70 @@
     flex-direction: column;
   }
 
+  .body-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 8px 0;
+  }
+
+  .body-bar .segmented button {
+    padding: 3px 10px;
+    font-size: 12px;
+  }
+
+  .body-bar .segmented button:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+
+  .filter {
+    flex: 1 1 240px;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface-2);
+    color: var(--faint);
+  }
+
+  .filter:focus-within {
+    border-color: var(--accent);
+  }
+
+  .filter.bad {
+    border-color: var(--danger);
+  }
+
+  .filter input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: none;
+    background: none;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--text);
+  }
+
+  .fcount {
+    font-size: 11px;
+    white-space: nowrap;
+  }
+
+  .clear {
+    display: inline-flex;
+    border: 0;
+    background: none;
+    color: var(--muted);
+    padding: 2px;
+  }
+
   .body-wrap {
     flex: 1;
     display: flex;
@@ -236,10 +537,49 @@
     padding: 8px;
   }
 
+  .tree {
+    flex: 1;
+    overflow: auto;
+    margin: 8px;
+    padding: 8px 4px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+
+  .preview {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+    padding: 8px;
+  }
+
+  .preview iframe {
+    flex: 1;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: #fff;
+  }
+
+  .img {
+    flex: 1;
+    display: grid;
+    place-items: center;
+    overflow: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: repeating-conic-gradient(var(--surface-2) 0% 25%, var(--surface) 0% 50%) 50% / 20px 20px;
+  }
+
+  .img img {
+    max-width: 100%;
+    max-height: 100%;
+  }
+
   .kv {
     border-collapse: collapse;
     width: 100%;
     user-select: text;
+    font-size: 12.5px;
   }
 
   .kv th,
@@ -253,7 +593,7 @@
 
   .kv th {
     font-weight: 500;
-    color: var(--muted);
+    color: var(--syn-property);
     width: 32%;
   }
 
@@ -263,18 +603,25 @@
     padding: 8px 12px;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 4px;
   }
 
   .tests li {
     display: grid;
-    grid-template-columns: 18px 1fr;
-    gap: 2px 6px;
+    grid-template-columns: 20px 1fr;
+    gap: 2px 8px;
+    padding: 6px 8px;
+    border-radius: var(--radius);
+    background: color-mix(in srgb, var(--ok) 6%, transparent);
+  }
+
+  .tests li.fail {
+    background: color-mix(in srgb, var(--danger) 8%, transparent);
   }
 
   .mark {
+    display: inline-flex;
     color: var(--ok);
-    font-weight: 700;
   }
 
   .tests li.fail .mark {
@@ -301,8 +648,7 @@
     word-break: break-all;
   }
 
-  code,
-  kbd {
+  code {
     font-family: var(--mono);
     font-size: 12px;
     padding: 1px 5px;

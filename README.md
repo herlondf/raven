@@ -23,7 +23,7 @@ Proposta completa: [PROPOSTA.md](./PROPOSTA.md).
 - **Mock server**: responde com os exemplos salvos. `{{base_url}}/users/:id` vira a rota `/users/*`.
 - **Webhooks**: recebe qualquer chamada e mostra o que chegou.
 - **Monitors**: rodam uma pasta de tempos em tempos e avisam quando algo falha.
-- **Controle por IA (MCP)**: 28 ferramentas. Tudo que a IA faz aparece na tela.
+- **Controle por IA (MCP)**: 32 ferramentas. Tudo que a IA faz aparece na tela.
 - **Modo gravação**: borra tokens, corpos e caminhos; no Windows liga a porta CDP para o Playwright.
 
 Mock, webhooks, monitors e MCP rodam dentro do app e só escutam em `127.0.0.1`. Fechou o app, param.

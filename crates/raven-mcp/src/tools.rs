@@ -127,7 +127,35 @@ pub fn list() -> Vec<Value> {
         tool(
             "delete_item",
             "Apagar",
-            "Apaga uma requisição ou pasta.",
+            "Apaga uma requisição ou pasta (vai para a lixeira; restore_item desfaz com o trash_id devolvido).",
+            json!({ "path": path }),
+            &["path"],
+        ),
+        tool(
+            "list_variables",
+            "Ver variáveis",
+            "Lista as variáveis que valem para uma requisição (ou para uma avulsa, sem path), com o valor efetivo e a origem: workspace < pasta < ambiente ativo < script. Segredos vêm mascarados.",
+            json!({ "path": path }),
+            &[],
+        ),
+        tool(
+            "restore_item",
+            "Desfazer apagar",
+            "Volta da lixeira um item apagado.",
+            json!({ "trash_id": s("Id devolvido por delete_item") }),
+            &["trash_id"],
+        ),
+        tool(
+            "move_item",
+            "Mover",
+            "Move uma requisição ou pasta para dentro de outra pasta (\"\" = raiz).",
+            json!({ "path": path, "folder": s("Pasta de destino") }),
+            &["path", "folder"],
+        ),
+        tool(
+            "duplicate_item",
+            "Duplicar",
+            "Cria uma cópia ao lado, com \" (cópia)\" no nome.",
             json!({ "path": path }),
             &["path"],
         ),
@@ -362,9 +390,29 @@ pub async fn call(session: &Arc<Session>, name: &str, args: Value) -> R {
         }
         "delete_item" => {
             let path = need(&args, "path")?;
-            s.delete(path)?;
-            Ok(json!({ "deleted": path }))
+            let id = s.delete(path)?;
+            Ok(json!({ "deleted": path, "trash_id": id }))
         }
+        "list_variables" => {
+            let vars: Vec<Value> = s
+                .variables(str_arg(&args, "path"))?
+                .into_iter()
+                .map(|v| {
+                    json!({
+                        "key": v.key,
+                        "value": if v.secret { "••••••".to_string() } else { v.value },
+                        "source": v.source,
+                        "secret": v.secret,
+                    })
+                })
+                .collect();
+            Ok(json!({ "variables": vars }))
+        }
+        "restore_item" => Ok(json!({ "path": s.restore(need(&args, "trash_id")?)? })),
+        "move_item" => Ok(
+            json!({ "path": s.move_item(need(&args, "path")?, str_arg(&args, "folder").unwrap_or(""))? }),
+        ),
+        "duplicate_item" => Ok(json!({ "path": s.duplicate(need(&args, "path")?)? })),
         "create_folder" => {
             let parent = str_arg(&args, "parent").unwrap_or("");
             Ok(json!({ "path": s.create_folder(parent, need(&args, "name")?)? }))

@@ -127,6 +127,7 @@ mod tests {
             body: body.into(),
             size: body.len(),
             elapsed_ms: 12,
+            body_base64: None,
         }
     }
 

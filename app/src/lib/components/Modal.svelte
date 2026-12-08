@@ -50,8 +50,10 @@
   .backdrop {
     position: fixed;
     inset: 0;
-    background: rgb(0 0 0 / 0.35);
+    background: rgb(0 0 0 / 0.45);
+    backdrop-filter: blur(2px);
     z-index: 50;
+    animation: fade 0.12s ease-out;
   }
 
   .modal {
@@ -60,12 +62,26 @@
     left: 50%;
     transform: translateX(-50%);
     width: min(440px, 90vw);
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: 18px;
+    background: var(--surface-2);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-large);
+    padding: 20px;
     z-index: 51;
-    box-shadow: 0 12px 40px rgb(0 0 0 / 0.25);
+    box-shadow: var(--shadow);
+    animation: pop 0.12s ease-out;
+  }
+
+  @keyframes fade {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes pop {
+    from {
+      opacity: 0;
+      transform: translateX(-50%) translateY(-6px) scale(0.98);
+    }
   }
 
   form {
@@ -77,6 +93,7 @@
   .title {
     margin: 0;
     font-weight: 600;
+    font-size: 14.5px;
   }
 
   .actions {
@@ -88,5 +105,6 @@
   .danger {
     background: var(--danger) !important;
     border-color: var(--danger) !important;
+    color: #fff !important;
   }
 </style>

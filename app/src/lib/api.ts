@@ -23,7 +23,11 @@ export const api = {
     invoke<string>("create_request", { folder, request }),
   createFolder: (parent: string, name: string) => invoke<string>("create_folder", { parent, name }),
   renameItem: (path: string, name: string) => invoke<string>("rename_item", { path, name }),
-  deleteItem: (path: string) => invoke<void>("delete_item", { path }),
+  /** Vai para a lixeira; devolve o id para `restoreItem`. */
+  deleteItem: (path: string) => invoke<string>("delete_item", { path }),
+  restoreItem: (trashId: string) => invoke<string>("restore_item", { trashId }),
+  moveItem: (path: string, folder: string) => invoke<string>("move_item", { path, folder }),
+  duplicateItem: (path: string) => invoke<string>("duplicate_item", { path }),
   folderConfig: (path: string) => invoke<T.FolderConfig>("folder_config", { path }),
   saveFolderConfig: (path: string, config: T.FolderConfig) =>
     invoke<void>("save_folder_config", { path, config }),
@@ -36,8 +40,12 @@ export const api = {
   deleteEnvironment: (name: string) => invoke<void>("delete_environment", { name }),
   setActiveEnvironment: (name: string | null) => invoke<void>("set_active_environment", { name }),
 
-  sendRequest: (path: string | null, request: T.Request) =>
-    invoke<T.SendOutcome>("send_request", { path, request }),
+  sendRequest: (path: string | null, request: T.Request, ticket?: string) =>
+    invoke<T.SendOutcome>("send_request", { path, request, ticket }),
+  saveFile: (path: string, text: string | null, base64: string | null) =>
+    invoke<void>("save_file", { path, text, base64 }),
+  cancelRequest: (ticket: string) => invoke<void>("cancel_request", { ticket }),
+  variables: (path: string | null) => invoke<T.VarInfo[]>("variables", { path }),
   runCollection: (target: string, environment: string | null) =>
     invoke<T.RunReport>("run_collection", { target, environment }),
 

@@ -20,6 +20,6 @@ mod testutil;
 
 pub use error::Error;
 pub use model::{Body, Example, Part, Request, Scripts};
-pub use session::{Event, RunReport, SendOutcome, Session, WorkspaceInfo};
-pub use vars::resolve_vars;
+pub use session::{Event, RunReport, SendOutcome, Session, VarInfo, WorkspaceInfo};
+pub use vars::{DYNAMIC as DYNAMIC_VARS, resolve_vars};
 pub use workspace::{EnvVar, Environment, FolderConfig, Node, Workspace, WorkspaceConfig};

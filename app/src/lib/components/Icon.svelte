@@ -1,32 +1,168 @@
-<script lang="ts">
-  // Ícones de traço (24x24), no estilo Lucide.
-  const PATHS: Record<string, string> = {
-    requests: "M4 6h16M4 12h10M4 18h7M17 15l3 3-3 3",
-    environments: "M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3zM12 12l8-4.5M12 12v9M12 12L4 7.5",
-    runner: "M6 4l14 8-14 8V4z",
-    mock: "M4 5h16v6H4zM4 13h16v6H4zM8 8h.01M8 16h.01",
-    webhook: "M18 16.98h-5.99c-1.1 0-1.95.94-2.48 1.9A4 4 0 1 1 2 17c.01-.7.2-1.4.57-2M6 17l3.13-5.78c.53-.97.1-2.18-.5-3.1a4 4 0 1 1 6.89-4.06M12 6l3.13 5.73C15.66 12.7 16.9 13 18 13a4 4 0 0 1 0 8",
-    monitors: "M3 12h4l3-8 4 16 3-8h4",
-    history: "M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 3",
-    check: "M20 6L9 17l-5-5",
-    x: "M18 6L6 18M6 6l12 12",
-    plus: "M12 5v14M5 12h14",
-    "folder-plus": "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7zM12 11v5M9.5 13.5h5",
-    play: "M7 5l12 7-12 7V5z",
-    pencil: "M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4",
-    switch: "M7 7h13l-3-3M17 17H4l3 3",
-    more: "M5 12h.01M12 12h.01M19 12h.01",
-    settings: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z",
+<script lang="ts" module>
+  // Ícones Phosphor (MIT, phosphoricons.com), estilo regular, embutidos no app.
+  import i0 from "@phosphor-icons/core/regular/paper-plane-tilt.svg?raw";
+  import i1 from "@phosphor-icons/core/regular/stack.svg?raw";
+  import i2 from "@phosphor-icons/core/regular/play-circle.svg?raw";
+  import i3 from "@phosphor-icons/core/regular/hard-drives.svg?raw";
+  import i4 from "@phosphor-icons/core/regular/webhooks-logo.svg?raw";
+  import i5 from "@phosphor-icons/core/regular/heartbeat.svg?raw";
+  import i6 from "@phosphor-icons/core/regular/clock-counter-clockwise.svg?raw";
+  import i7 from "@phosphor-icons/core/regular/gear-six.svg?raw";
+  import i8 from "@phosphor-icons/core/regular/check.svg?raw";
+  import i9 from "@phosphor-icons/core/regular/x.svg?raw";
+  import i10 from "@phosphor-icons/core/regular/plus.svg?raw";
+  import i11 from "@phosphor-icons/core/regular/folder-simple-plus.svg?raw";
+  import i12 from "@phosphor-icons/core/regular/play.svg?raw";
+  import i13 from "@phosphor-icons/core/regular/pencil-simple.svg?raw";
+  import i14 from "@phosphor-icons/core/regular/arrows-left-right.svg?raw";
+  import i15 from "@phosphor-icons/core/regular/dots-three.svg?raw";
+  import i16 from "@phosphor-icons/core/regular/magnifying-glass.svg?raw";
+  import i17 from "@phosphor-icons/core/regular/command.svg?raw";
+  import i18 from "@phosphor-icons/core/regular/folder-simple.svg?raw";
+  import i19 from "@phosphor-icons/core/regular/folder-open.svg?raw";
+  import i20 from "@phosphor-icons/core/regular/file.svg?raw";
+  import i21 from "@phosphor-icons/core/regular/file-plus.svg?raw";
+  import i22 from "@phosphor-icons/core/regular/download-simple.svg?raw";
+  import i23 from "@phosphor-icons/core/regular/upload-simple.svg?raw";
+  import i24 from "@phosphor-icons/core/regular/copy.svg?raw";
+  import i25 from "@phosphor-icons/core/regular/trash.svg?raw";
+  import i26 from "@phosphor-icons/core/regular/caret-down.svg?raw";
+  import i27 from "@phosphor-icons/core/regular/caret-right.svg?raw";
+  import i28 from "@phosphor-icons/core/regular/sun.svg?raw";
+  import i29 from "@phosphor-icons/core/regular/moon.svg?raw";
+  import i30 from "@phosphor-icons/core/regular/monitor.svg?raw";
+  import i31 from "@phosphor-icons/core/regular/robot.svg?raw";
+  import i32 from "@phosphor-icons/core/regular/record.svg?raw";
+  import i33 from "@phosphor-icons/core/regular/stop.svg?raw";
+  import i34 from "@phosphor-icons/core/regular/check-circle.svg?raw";
+  import i35 from "@phosphor-icons/core/regular/x-circle.svg?raw";
+  import i36 from "@phosphor-icons/core/regular/warning.svg?raw";
+  import i37 from "@phosphor-icons/core/regular/lightning.svg?raw";
+  import i38 from "@phosphor-icons/core/regular/cookie.svg?raw";
+  import i39 from "@phosphor-icons/core/regular/key.svg?raw";
+  import i40 from "@phosphor-icons/core/regular/code.svg?raw";
+  import i41 from "@phosphor-icons/core/regular/lock-simple.svg?raw";
+  import i42 from "@phosphor-icons/core/regular/arrow-clockwise.svg?raw";
+  import i43 from "@phosphor-icons/core/regular/square-split-horizontal.svg?raw";
+  import i44 from "@phosphor-icons/core/regular/square-split-vertical.svg?raw";
+  import i45 from "@phosphor-icons/core/regular/funnel.svg?raw";
+  import i46 from "@phosphor-icons/core/regular/eye.svg?raw";
+  import i47 from "@phosphor-icons/core/regular/eye-slash.svg?raw";
+  import i48 from "@phosphor-icons/core/regular/link-simple.svg?raw";
+  import i49 from "@phosphor-icons/core/regular/git-branch.svg?raw";
+  import i50 from "@phosphor-icons/core/regular/terminal-window.svg?raw";
+  import i51 from "@phosphor-icons/core/regular/sparkle.svg?raw";
+  import i52 from "@phosphor-icons/core/regular/plugs-connected.svg?raw";
+  import i53 from "@phosphor-icons/core/regular/broadcast.svg?raw";
+  import i54 from "@phosphor-icons/core/regular/arrow-square-out.svg?raw";
+  import i55 from "@phosphor-icons/core/regular/arrow-counter-clockwise.svg?raw";
+  import i56 from "@phosphor-icons/core/regular/copy-simple.svg?raw";
+  import i57 from "@phosphor-icons/core/regular/keyboard.svg?raw";
+  import i58 from "@phosphor-icons/core/regular/globe-simple.svg?raw";
+  import i59 from "@phosphor-icons/core/regular/book-open.svg?raw";
+  import i60 from "@phosphor-icons/core/regular/plus-circle.svg?raw";
+  import i61 from "@phosphor-icons/core/regular/feather.svg?raw";
+  import i62 from "@phosphor-icons/core/regular/floppy-disk.svg?raw";
+  import i63 from "@phosphor-icons/core/regular/paper-plane-right.svg?raw";
+  import i64 from "@phosphor-icons/core/regular/clock.svg?raw";
+  import i65 from "@phosphor-icons/core/regular/database.svg?raw";
+  import i66 from "@phosphor-icons/core/regular/list.svg?raw";
+  import i67 from "@phosphor-icons/core/regular/squares-four.svg?raw";
+  import i68 from "@phosphor-icons/core/regular/arrows-out-simple.svg?raw";
+  import i69 from "@phosphor-icons/core/regular/info.svg?raw";
+  import i70 from "@phosphor-icons/core/regular/cloud-slash.svg?raw";
+  import i71 from "@phosphor-icons/core/regular/chart-line.svg?raw";
+  import i72 from "@phosphor-icons/core/regular/tree-structure.svg?raw";
+  import i73 from "@phosphor-icons/core/regular/file-text.svg?raw";
+
+  export const ICONS: Record<string, string> = {
+    "requests": i0,
+    "environments": i1,
+    "runner": i2,
+    "mock": i3,
+    "webhook": i4,
+    "monitors": i5,
+    "history": i6,
+    "settings": i7,
+    "check": i8,
+    "x": i9,
+    "plus": i10,
+    "folder-plus": i11,
+    "play": i12,
+    "pencil": i13,
+    "switch": i14,
+    "more": i15,
+    "search": i16,
+    "command": i17,
+    "folder": i18,
+    "folder-open": i19,
+    "file": i20,
+    "file-plus": i21,
+    "import": i22,
+    "export": i23,
+    "copy": i24,
+    "trash": i25,
+    "caret-down": i26,
+    "caret-right": i27,
+    "sun": i28,
+    "moon": i29,
+    "monitor": i30,
+    "robot": i31,
+    "record": i32,
+    "stop": i33,
+    "check-circle": i34,
+    "x-circle": i35,
+    "warning": i36,
+    "lightning": i37,
+    "cookie": i38,
+    "key": i39,
+    "code": i40,
+    "lock": i41,
+    "refresh": i42,
+    "split-h": i43,
+    "split-v": i44,
+    "funnel": i45,
+    "eye": i46,
+    "eye-off": i47,
+    "link": i48,
+    "git": i49,
+    "terminal": i50,
+    "sparkle": i51,
+    "plug": i52,
+    "broadcast": i53,
+    "arrow-up-right": i54,
+    "undo": i55,
+    "duplicate": i56,
+    "keyboard": i57,
+    "globe": i58,
+    "book": i59,
+    "plus-circle": i60,
+    "feather": i61,
+    "save": i62,
+    "send": i63,
+    "clock": i64,
+    "database": i65,
+    "list": i66,
+    "grid": i67,
+    "arrows-out": i68,
+    "info": i69,
+    "cloud-x": i70,
+    "chart": i71,
+    "tree-structure": i72,
+    "file-text": i73,
   };
-  let { name, size = 20 }: { name: string; size?: number } = $props();
 </script>
 
-<svg class="icon-svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-  <path d={PATHS[name] ?? ""} />
-</svg>
+<script lang="ts">
+  let { name, size = 18 }: { name: string; size?: number } = $props();
+  const svg = $derived((ICONS[name] ?? "").replace("<svg ", `<svg width="${size}" height="${size}" aria-hidden="true" `));
+</script>
+
+<span class="icon-svg" style:width="{size}px" style:height="{size}px">{@html svg}</span>
 
 <style>
   .icon-svg {
+    display: inline-flex;
     flex: none;
     vertical-align: middle;
   }

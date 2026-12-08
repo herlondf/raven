@@ -21,6 +21,7 @@ import type {
   TreeNode,
   WebhookEvent,
   WebhookStatus,
+  VarInfo,
   WorkspaceInfo,
 } from "./types";
 
@@ -60,14 +61,37 @@ export interface Tab {
   saved: string;
   outcome: SendOutcome | null;
   sending: boolean;
+  /** Quando o envio começou (para o cronômetro) e o ticket para cancelar. */
+  sentAt?: number;
+  ticket?: string;
   /** Veio do MCP (avulsa). */
   fromAi?: boolean;
+  /** Aba temporária (um clique na árvore): a próxima abertura a reaproveita. Editar fixa. */
+  preview?: boolean;
+}
+
+export interface MenuItem {
+  label: string;
+  icon?: string;
+  shortcut?: string;
+  danger?: boolean;
+  disabled?: boolean;
+  run?: () => void;
+  /** Linha divisória antes deste item. */
+  separator?: boolean;
+}
+
+export interface Menu {
+  x: number;
+  y: number;
+  items: MenuItem[];
 }
 
 export interface Toast {
   id: number;
   kind: "info" | "ok" | "error";
   text: string;
+  action?: { label: string; run: () => void };
 }
 
 export interface Dialog {
@@ -181,6 +205,16 @@ class Store {
   dialog = $state<Dialog | null>(null);
   /** Última ação vinda do MCP, para o indicador na barra. */
   aiActivity = $state<{ text: string; ts: number } | null>(null);
+  menu = $state<Menu | null>(null);
+  /** Variáveis que valem para a aba ativa (destaque e autocompletar de {{...}}). */
+  vars = $state<VarInfo[]>([]);
+  private varsKey = "";
+  /** Paleta aberta: comandos (Ctrl+K) ou requisições (Ctrl+P). */
+  palette = $state<"commands" | "requests" | null>(null);
+  /** Filtro da árvore. */
+  treeFilter = $state("");
+  /** Caminhos de abas fechadas, para Ctrl+Shift+T. */
+  private closed: string[] = [];
 
   private opening = new Map<string, Promise<Tab | null>>();
 
@@ -246,10 +280,27 @@ class Store {
     d?.resolve(value);
   }
 
-  toast(kind: Toast["kind"], text: string) {
+  toast(kind: Toast["kind"], text: string, action?: Toast["action"]) {
     const id = ++seq;
-    this.toasts.push({ id, kind, text });
-    setTimeout(() => this.dismiss(id), kind === "error" ? 9000 : 4000);
+    this.toasts.push({ id, kind, text, action });
+    setTimeout(() => this.dismiss(id), kind === "error" || action ? 9000 : 4000);
+  }
+
+  /** Menu de contexto na posição do evento (ou embaixo do elemento, pelo teclado). */
+  openMenu(e: MouseEvent | KeyboardEvent, items: MenuItem[]) {
+    e.preventDefault();
+    e.stopPropagation();
+    let x = 0;
+    let y = 0;
+    if (e instanceof MouseEvent && (e.clientX || e.clientY)) {
+      x = e.clientX;
+      y = e.clientY;
+    } else {
+      const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+      x = r.left + 12;
+      y = r.bottom;
+    }
+    this.menu = { x, y, items };
   }
 
   dismiss(id: number) {
@@ -287,6 +338,7 @@ class Store {
         this.recent = (await api.appState()).recent;
         break;
       case "tree_changed":
+        this.refreshVars(true);
         await this.refreshTree();
         await this.reloadCleanTabs();
         this.mock = await api.mockStatus().catch(() => this.mock);
@@ -413,9 +465,11 @@ class Store {
 
   // ---------- abas ----------
 
-  openRequest(path: string): Promise<Tab | null> {
+  /** Abre (ou foca) a aba da requisição. `preview`: aba temporária, reaproveitada pela próxima. */
+  openRequest(path: string, preview = false): Promise<Tab | null> {
     const existing = this.tabs.find((t) => t.path === path);
     if (existing) {
+      if (!preview) existing.preview = false;
       this.activeTabId = existing.id;
       this.view = "requests";
       return Promise.resolve(existing);
@@ -428,7 +482,10 @@ class Store {
         const again = this.tabs.find((t) => t.path === path);
         if (again) return again;
         const tab = tabFrom(path, req);
-        this.tabs.push(tab);
+        tab.preview = preview;
+        const old = preview ? this.tabs.findIndex((t) => t.preview && !isDirty(t)) : -1;
+        if (old >= 0) this.tabs[old] = tab;
+        else this.tabs.push(tab);
         this.activeTabId = tab.id;
         this.view = "requests";
         return this.tabs.find((t) => t.id === tab.id) ?? null;
@@ -441,6 +498,29 @@ class Store {
     })();
     this.opening.set(path, p);
     return p;
+  }
+
+  pin(t: Tab) {
+    t.preview = false;
+  }
+
+  moveTab(fromId: string, toId: string) {
+    const from = this.tabs.findIndex((t) => t.id === fromId);
+    const to = this.tabs.findIndex((t) => t.id === toId);
+    if (from < 0 || to < 0 || from === to) return;
+    const [t] = this.tabs.splice(from, 1);
+    this.tabs.splice(to, 0, t);
+  }
+
+  async closeTabs(ids: string[]) {
+    for (const id of ids) await this.closeTab(id);
+  }
+
+  async reopenClosed() {
+    while (this.closed.length) {
+      const path = this.closed.pop()!;
+      if (await this.openRequest(path).catch(() => null)) return;
+    }
   }
 
   newScratch(activate = true): Tab {
@@ -458,12 +538,14 @@ class Store {
     if (t && isDirty(t) && !(await this.confirm(`"${t.name}" tem alterações não salvas. Fechar mesmo assim?`, "Fechar")))
       return;
     const i = this.tabs.findIndex((x) => x.id === id);
+    if (t?.path) this.closed.push(t.path);
     this.tabs = this.tabs.filter((x) => x.id !== id);
     if (this.activeTabId === id) this.activeTabId = this.tabs[Math.max(0, i - 1)]?.id ?? null;
   }
 
   /** Salva. Aba avulsa vai para `folder` (padrão: raiz). */
   async saveTab(t: Tab, folder = "") {
+    t.preview = false;
     const req = toRequest(t);
     if (t.path) {
       const ok = await this.attempt(() => api.saveRequest(t.path!, req));
@@ -481,18 +563,43 @@ class Store {
 
   async send(t: Tab) {
     if (t.sending || !t.url.trim()) return;
+    const ticket = `${t.id}-${Date.now()}`;
     t.sending = true;
+    t.preview = false;
+    t.sentAt = Date.now();
+    t.ticket = ticket;
     try {
-      const outcome = await api.sendRequest(t.path, toRequest(t));
+      const outcome = await api.sendRequest(t.path, toRequest(t), ticket);
       const tab = this.tabs.find((x) => x.id === t.id);
-      if (tab) {
+      if (tab && tab.ticket === ticket) {
         tab.outcome = outcome;
         tab.sending = false;
       }
     } catch (e) {
-      t.sending = false;
-      this.toast("error", String(e));
+      const tab = this.tabs.find((x) => x.id === t.id);
+      if (tab && tab.ticket === ticket) tab.sending = false;
+      if (String(e) === "cancelada") this.toast("info", "Envio cancelado");
+      else this.toast("error", String(e));
+    } finally {
+      this.refreshVars(true);
     }
+  }
+
+  cancel(t: Tab) {
+    if (t.ticket) api.cancelRequest(t.ticket);
+  }
+
+  /** Recarrega as variáveis da aba ativa (quando muda aba, ambiente ou arquivo). */
+  async refreshVars(force = false) {
+    if (!this.workspace) {
+      this.vars = [];
+      return;
+    }
+    const path = this.activeTab?.path ?? null;
+    const key = `${path}|${this.activeEnv}|${this.envVersion}`;
+    if (!force && key === this.varsKey) return;
+    this.varsKey = key;
+    this.vars = await api.variables(path).catch(() => []);
   }
 
   /** Depois de renomear: corrige caminhos das abas abertas. */
@@ -502,6 +609,44 @@ class Store {
       if (t.path === from) t.path = to;
       else if (t.path.startsWith(from + "/")) t.path = to + t.path.slice(from.length);
     }
+  }
+
+  /** Apaga (lixeira) com "Desfazer" no aviso. */
+  async deleteItem(path: string, name: string) {
+    const id = await this.attempt(() => api.deleteItem(path));
+    if (id === undefined) return;
+    this.toast("info", `"${name}" foi para a lixeira`, {
+      label: "Desfazer",
+      run: async () => {
+        const back = await this.attempt(() => api.restoreItem(id));
+        if (back && back.endsWith(".yaml")) await this.openRequest(back);
+      },
+    });
+  }
+
+  async moveItem(path: string, folder: string) {
+    const to = await this.attempt(() => api.moveItem(path, folder));
+    if (to && to !== path) this.movePaths(path, to);
+  }
+
+  async duplicateItem(path: string) {
+    const to = await this.attempt(() => api.duplicateItem(path));
+    if (to && to.endsWith(".yaml")) await this.openRequest(to);
+  }
+
+  async renameItem(path: string, current: string) {
+    const name = await this.ask("Novo nome", current, "Renomear");
+    if (!name || name === current) return;
+    const to = await this.attempt(() => api.renameItem(path, name));
+    if (to) {
+      this.movePaths(path, to);
+      for (const t of this.tabs) if (t.path === to) t.name = name;
+    }
+  }
+
+  async newFolderIn(parent: string) {
+    const name = await this.ask("Nome da pasta", "", "Criar");
+    if (name) await this.attempt(() => api.createFolder(parent, name));
   }
 
   async createRequestIn(folder: string) {

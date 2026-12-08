@@ -1,9 +1,13 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import CodeEditor from "./CodeEditor.svelte";
+  import Icon from "./Icon.svelte";
   import KeyValueEditor from "./KeyValueEditor.svelte";
   import ResponseView from "./ResponseView.svelte";
+  import SplitPane from "./SplitPane.svelte";
+  import VarInput from "./VarInput.svelte";
   import { store, isDirty, type Tab } from "$lib/store.svelte";
+  import { ui } from "$lib/ui.svelte";
   import { api, pickAnyFile } from "$lib/api";
   import { methodColor, parentOf, prettyJson } from "$lib/format";
   import { METHODS, type BodyMode } from "$lib/types";
@@ -15,6 +19,35 @@
     // Aba nova e vazia: já dá para digitar a URL.
     if (!tab.path && !tab.url) urlInput?.focus();
   });
+
+  // Cronômetro enquanto envia.
+  let now = $state(Date.now());
+  $effect(() => {
+    if (!tab.sending) return;
+    const t = setInterval(() => (now = Date.now()), 100);
+    return () => clearInterval(t);
+  });
+  const elapsed = $derived(tab.sending && tab.sentAt ? Math.max(0, now - tab.sentAt) : 0);
+
+  /** Pastas do caminho, para o "breadcrumb". */
+  const crumbs = $derived(tab.path ? tab.path.split("/").slice(0, -1) : []);
+
+  function moreMenu(e: MouseEvent) {
+    const p = tab.path;
+    store.openMenu(e, [
+      { label: "Duplicar", icon: "duplicate", disabled: !p, run: () => p && store.duplicateItem(p) },
+      { label: "Renomear", icon: "pencil", disabled: !p, run: () => p && store.renameItem(p, tab.name) },
+      { label: "Rodar testes", icon: "play", disabled: !p, run: () => p && store.runTarget(p) },
+      { label: "Copiar caminho", icon: "copy", disabled: !p, run: () => p && navigator.clipboard.writeText(p) },
+      {
+        label: ui.layout === "columns" ? "Resposta embaixo" : "Resposta ao lado",
+        icon: ui.layout === "columns" ? "split-v" : "split-h",
+        separator: true,
+        run: () => (ui.layout = ui.layout === "columns" ? "rows" : "columns"),
+      },
+      { label: "Apagar", icon: "trash", danger: true, separator: true, disabled: !p, run: () => p && store.deleteItem(p, tab.name) },
+    ]);
+  }
 
   type Section = "headers" | "body" | "scripts" | "examples";
   let section = $state<Section>("headers");
@@ -64,6 +97,17 @@
     }
   }
 
+  function addTest(code: string) {
+    tab.post = tab.post.trim() ? `${tab.post.replace(/\s+$/, "")}\n${code}\n` : `${code}\n`;
+    store.toast("ok", "Teste criado no pós-script. Envie de novo para rodar.", {
+      label: "Ver",
+      run: () => {
+        section = "scripts";
+        scriptPhase = "post";
+      },
+    });
+  }
+
   async function pickPartFile(i: number) {
     const f = await pickAnyFile("Escolher arquivo");
     if (f) {
@@ -75,45 +119,54 @@
 
 <div class="editor" data-testid="request-editor">
   <div class="title-row">
+    <div class="crumbs" data-sensitive data-testid="request-path" title={tab.path ?? "avulsa, não salva"}>
+      {#if tab.path}
+        {#each crumbs as c (c)}<span class="crumb">{c}</span><span class="sep">/</span>{/each}
+      {:else}
+        <span class="crumb scratch">avulsa</span><span class="sep">/</span>
+      {/if}
+    </div>
     <input class="name" bind:value={tab.name} spellcheck="false" aria-label="Nome da requisição" data-testid="request-name" />
-    <span class="path" data-sensitive data-testid="request-path">
-      {tab.path ?? "avulsa, não salva"}
-    </span>
+    {#if dirty}<span class="unsaved" title="Alterações não salvas">não salvo</span>{/if}
     <span class="spacer"></span>
     {#if tab.path}
-      <button class="btn" onclick={() => store.runTarget(tab.path!)} title="Roda os scripts e testes desta requisição" data-testid="request-run">Testar</button>
+      <button class="btn ghost" onclick={() => store.runTarget(tab.path!)} title="Roda os scripts e testes desta requisição" data-testid="request-run"><Icon name="play" size={15} />Testar</button>
     {/if}
-    <button class="btn" onclick={save} disabled={!!tab.path && !dirty} title="Ctrl+S" data-testid="save-button">
-      {tab.path ? "Salvar" : "Salvar…"}
+    <button class="btn" class:accent={dirty} onclick={save} disabled={!!tab.path && !dirty} title="Ctrl+S" data-testid="save-button">
+      <Icon name="save" size={15} />{tab.path ? "Salvar" : "Salvar…"}
     </button>
+    <button class="icon" onclick={moreMenu} title="Mais ações" aria-label="Mais ações" data-testid="request-more"><Icon name="more" size={18} /></button>
   </div>
 
   <form
     class="line"
     onsubmit={(e) => {
       e.preventDefault();
-      store.send(tab);
+      if (tab.sending) store.cancel(tab);
+      else store.send(tab);
     }}
   >
-    <select class="field method" style:color={methodColor(tab.method)} bind:value={tab.method} aria-label="Método" data-testid="method-select">
-      {#each METHODS as m (m)}<option value={m}>{m}</option>{/each}
-    </select>
-    <input
-      class="field mono url"
-      bind:this={urlInput}
-      bind:value={tab.url}
-      placeholder={"{{base_url}}/recurso"}
-      spellcheck="false"
-      autocomplete="off"
-      aria-label="URL"
-      data-testid="url-input"
-    />
-    <button class="btn primary send" type="submit" disabled={tab.sending || !tab.url.trim()} data-testid="send-button">
-      {tab.sending ? "Enviando…" : "Enviar"}
-    </button>
+    <div class="reqbar">
+      <select class="method" style:--m={methodColor(tab.method)} bind:value={tab.method} aria-label="Método" data-testid="method-select">
+        {#each METHODS as m (m)}<option value={m}>{m}</option>{/each}
+      </select>
+      <div class="url">
+        <VarInput bind:value={tab.url} bind:input={urlInput} placeholder={"{{base_url}}/recurso  ·  digite {{ para variáveis"} ariaLabel="URL" testid="url-input" />
+      </div>
+    </div>
+    {#if tab.sending}
+      <button class="btn danger send" type="submit" data-testid="cancel-button">
+        <Icon name="stop" size={15} />Cancelar <span class="timer">{(elapsed / 1000).toFixed(1)}s</span>
+      </button>
+    {:else}
+      <button class="btn primary send" type="submit" disabled={!tab.url.trim()} title="Ctrl+Enter" data-testid="send-button">
+        <Icon name="send" size={15} />Enviar
+      </button>
+    {/if}
   </form>
 
-  <div class="split">
+  <SplitPane vertical={ui.layout === "rows"} bind:ratio={ui.split}>
+    {#snippet first()}
     <section class="request">
       <div class="tabs" role="tablist">
         <button role="tab" aria-selected={section === "headers"} onclick={() => (section = "headers")} data-testid="tab-headers">
@@ -214,8 +267,11 @@
       {/if}
     </section>
 
-    <ResponseView outcome={tab.outcome} sending={tab.sending} canSaveExample={!!tab.path} onSaveExample={saveExample} />
-  </div>
+    {/snippet}
+    {#snippet second()}
+      <ResponseView outcome={tab.outcome} sending={tab.sending} {elapsed} canSaveExample={!!tab.path} onSaveExample={saveExample} onCancel={() => store.cancel(tab)} onAddTest={addTest} />
+    {/snippet}
+  </SplitPane>
 </div>
 
 <style>
@@ -229,8 +285,34 @@
   .title-row {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 10px 12px 0;
+    gap: 6px;
+    padding: 10px 12px 0 14px;
+    min-width: 0;
+  }
+
+  .crumbs {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    flex-shrink: 1;
+    overflow: hidden;
+    font-size: 12.5px;
+    color: var(--faint);
+    white-space: nowrap;
+  }
+
+  .crumb {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .crumb.scratch {
+    color: var(--warn);
+  }
+
+  .sep {
+    color: var(--border-strong);
   }
 
   .name {
@@ -238,24 +320,35 @@
     border-radius: var(--radius);
     background: none;
     font-weight: 600;
-    font-size: 15px;
-    padding: 4px 6px;
-    min-width: 0;
-    width: 30ch;
+    font-size: 14.5px;
+    padding: 3px 6px;
+    min-width: 8ch;
+    width: 28ch;
+    flex-shrink: 1;
   }
 
-  .name:hover,
-  .name:focus {
+  .name:hover {
     border-color: var(--border);
   }
 
-  .path {
-    color: var(--muted);
-    font-size: 12.5px;
-    font-family: var(--mono);
+  .name:focus {
+    outline: none;
+    border-color: var(--accent);
+    background: var(--surface-2);
+  }
+
+  .unsaved {
+    font-size: 11px;
+    color: var(--accent-fg);
+    background: var(--accent-soft);
+    padding: 1px 7px;
+    border-radius: 8px;
     white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+  }
+
+  .btn.accent {
+    border-color: var(--accent);
+    color: var(--accent-fg);
   }
 
   .spacer {
@@ -268,48 +361,78 @@
     padding: 10px 12px 12px;
   }
 
+  .reqbar {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    height: 36px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-large);
+    background: var(--surface-2);
+    overflow: hidden;
+  }
+
+  .reqbar:focus-within {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+
   .method {
+    flex: none;
+    width: 100px;
+    padding: 0 8px 0 12px;
+    border: 0;
+    border-right: 1px solid var(--border);
+    background: color-mix(in srgb, var(--m) 10%, transparent);
+    color: var(--m);
+    font-family: var(--mono);
     font-weight: 700;
-    width: 110px;
+    font-size: 12.5px;
+    outline: none;
   }
 
   .method option {
     color: var(--text);
+    background: var(--surface-2);
   }
 
   .url {
     flex: 1;
+    min-width: 0;
+    display: flex;
+  }
+
+  .url :global(.var-input) {
+    flex: 1;
+    height: 100%;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    font-size: 13px;
+  }
+
+  .url :global(.var-input:focus-within) {
+    box-shadow: none;
   }
 
   .send {
-    min-width: 96px;
+    height: 36px;
+    min-width: 112px;
+    border-radius: var(--radius-large);
   }
 
-  .split {
-    flex: 1;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    min-height: 0;
-    border-top: 1px solid var(--border);
-  }
-
-  @media (max-width: 1100px) {
-    .split {
-      grid-template-columns: 1fr;
-      grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
-    }
-    .request {
-      border-right: 0 !important;
-      border-bottom: 1px solid var(--border);
-    }
+  .timer {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    opacity: 0.85;
   }
 
   .request {
     display: flex;
     flex-direction: column;
+    flex: 1;
     min-height: 0;
     overflow: auto;
-    border-right: 1px solid var(--border);
   }
 
   .pane {

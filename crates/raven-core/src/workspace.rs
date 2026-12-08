@@ -17,6 +17,9 @@ pub const FOLDER_FILE: &str = "_folder.yaml";
 const COLLECTIONS: &str = "collections";
 const ENVIRONMENTS: &str = "environments";
 
+/// Uma camada de variáveis: (origem, pares chave/valor).
+pub type VarLayer = (String, Vec<(String, String)>);
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct WorkspaceConfig {
     #[serde(default)]
@@ -323,17 +326,150 @@ impl Workspace {
         }
     }
 
-    pub fn delete(&self, rel: &str) -> Result<(), Error> {
+    /// Apaga movendo para a lixeira (`.raven/trash/`, fora do git). Devolve o id
+    /// para `restore`. Itens com mais de 7 dias saem da lixeira de vez.
+    pub fn delete(&self, rel: &str) -> Result<String, Error> {
         if rel.trim_matches('/').is_empty() {
             return Err(Error::InvalidPath(
                 "a raiz das collections não pode ser apagada".into(),
             ));
         }
         let abs = self.resolve(rel)?;
-        if abs.is_dir() {
-            std::fs::remove_dir_all(&abs).map_err(|e| Error::io(&abs, e))
-        } else if abs.is_file() {
-            std::fs::remove_file(&abs).map_err(|e| Error::io(&abs, e))
+        if !abs.exists() {
+            return Err(Error::NotFound(rel.into()));
+        }
+        let trash = self.trash_dir()?;
+        self.purge_trash(&trash);
+        let id = format!(
+            "{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or_default()
+        );
+        let slot = trash.join(&id);
+        std::fs::create_dir_all(&slot).map_err(|e| Error::io(&slot, e))?;
+        std::fs::write(slot.join("origin"), self.rel_of(&abs)).map_err(|e| Error::io(&slot, e))?;
+        let name = abs
+            .file_name()
+            .ok_or_else(|| Error::InvalidPath(rel.into()))?;
+        std::fs::rename(&abs, slot.join(name)).map_err(|e| Error::io(&abs, e))?;
+        Ok(id)
+    }
+
+    /// Volta da lixeira para o lugar de origem (ou um nome livre ao lado). Devolve o caminho.
+    pub fn restore(&self, id: &str) -> Result<String, Error> {
+        if id.is_empty() || !id.chars().all(|c| c.is_ascii_digit()) {
+            return Err(Error::InvalidPath(id.into()));
+        }
+        let slot = self.trash_dir()?.join(id);
+        let origin = std::fs::read_to_string(slot.join("origin"))
+            .map_err(|_| Error::NotFound(format!("lixeira: {id}")))?;
+        let entry = std::fs::read_dir(&slot)
+            .map_err(|e| Error::io(&slot, e))?
+            .flatten()
+            .find(|e| e.file_name() != "origin")
+            .ok_or_else(|| Error::NotFound(format!("lixeira: {id}")))?;
+        let target = self.resolve(&origin)?;
+        let parent = target
+            .parent()
+            .ok_or_else(|| Error::InvalidPath(origin.clone()))?;
+        std::fs::create_dir_all(parent).map_err(|e| Error::io(parent, e))?;
+        let target = if target.exists() {
+            let file = target.file_name().unwrap().to_string_lossy().into_owned();
+            let is_file = entry.path().is_file();
+            let (base, ext) = if is_file {
+                (stem(&file), ".yaml")
+            } else {
+                (file.clone(), "")
+            };
+            unique(parent, &base, ext)
+        } else {
+            target
+        };
+        std::fs::rename(entry.path(), &target).map_err(|e| Error::io(&target, e))?;
+        let _ = std::fs::remove_dir_all(&slot);
+        Ok(self.rel_of(&target))
+    }
+
+    fn trash_dir(&self) -> Result<PathBuf, Error> {
+        let dot = self.root.join(".raven");
+        let trash = dot.join("trash");
+        std::fs::create_dir_all(&trash).map_err(|e| Error::io(&trash, e))?;
+        let ignore = dot.join(".gitignore");
+        if !ignore.exists() {
+            std::fs::write(&ignore, "*\n").map_err(|e| Error::io(&ignore, e))?;
+        }
+        Ok(trash)
+    }
+
+    fn purge_trash(&self, trash: &Path) {
+        let week = std::time::Duration::from_secs(7 * 24 * 3600);
+        for e in std::fs::read_dir(trash).into_iter().flatten().flatten() {
+            let old = e
+                .metadata()
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.elapsed().ok())
+                .is_some_and(|age| age > week);
+            if old {
+                let _ = std::fs::remove_dir_all(e.path());
+            }
+        }
+    }
+
+    /// Move uma requisição ou pasta para dentro de outra pasta (`""` = raiz).
+    pub fn move_item(&self, rel: &str, dest_folder: &str) -> Result<String, Error> {
+        let from = self.resolve(rel)?;
+        if !from.exists() || rel.trim_matches('/').is_empty() {
+            return Err(Error::NotFound(rel.into()));
+        }
+        let dest = self.resolve(dest_folder)?;
+        if !dest.is_dir() {
+            return Err(Error::NotFound(dest_folder.into()));
+        }
+        if dest.starts_with(&from) {
+            return Err(Error::InvalidPath(
+                "uma pasta não pode ir para dentro dela mesma".into(),
+            ));
+        }
+        if from.parent() == Some(dest.as_path()) {
+            return Ok(self.rel_of(&from));
+        }
+        let file = from.file_name().unwrap().to_string_lossy().into_owned();
+        let target = if from.is_file() {
+            unique(&dest, &stem(&file), ".yaml")
+        } else {
+            unique(&dest, &file, "")
+        };
+        std::fs::rename(&from, &target).map_err(|e| Error::io(&from, e))?;
+        Ok(self.rel_of(&target))
+    }
+
+    /// Cópia ao lado do original, com " (cópia)" no nome.
+    pub fn duplicate(&self, rel: &str) -> Result<String, Error> {
+        let from = self.resolve(rel)?;
+        let parent = from
+            .parent()
+            .ok_or_else(|| Error::InvalidPath(rel.into()))?;
+        if from.is_file() {
+            let mut req: Request = read_yaml(&from)?;
+            req.name = format!("{} (cópia)", req.name);
+            let target = unique(parent, &slugify(&req.name), ".yaml");
+            write_yaml(&target, &req)?;
+            Ok(self.rel_of(&target))
+        } else if from.is_dir() {
+            let mut cfg = self.folder_config_abs(&from)?;
+            let shown = cfg
+                .name
+                .clone()
+                .unwrap_or_else(|| from.file_name().unwrap().to_string_lossy().into_owned());
+            let name = format!("{shown} (cópia)");
+            let target = unique(parent, &slugify(&name), "");
+            copy_dir(&from, &target)?;
+            cfg.name = Some(name);
+            self.write_folder_config_abs(&target, &cfg)?;
+            Ok(self.rel_of(&target))
         } else {
             Err(Error::NotFound(rel.into()))
         }
@@ -390,6 +526,44 @@ impl Workspace {
             }
         }
         Ok(out)
+    }
+
+    /// Camadas de variáveis que valem para uma requisição, da mais fraca para a
+    /// mais forte: workspace e depois cada pasta, da raiz até a da requisição.
+    pub fn variable_layers(&self, request_rel: Option<&str>) -> Result<Vec<VarLayer>, Error> {
+        let mut layers = vec![(
+            "workspace".to_string(),
+            self.config
+                .variables
+                .iter()
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect(),
+        )];
+        let Some(rel) = request_rel else {
+            return Ok(layers);
+        };
+        let parts: Vec<&str> = rel.split('/').filter(|p| !p.is_empty()).collect();
+        let mut dir = self.collections();
+        let mut folders = vec![(dir.clone(), "collections".to_string())];
+        for part in parts.iter().take(parts.len().saturating_sub(1)) {
+            dir = dir.join(part);
+            folders.push((dir.clone(), (*part).to_string()));
+        }
+        for (f, slug) in folders {
+            let cfg = self.folder_config_abs(&f)?;
+            if cfg.variables.is_empty() {
+                continue;
+            }
+            let shown = cfg.name.clone().unwrap_or(slug);
+            layers.push((
+                format!("pasta {shown}"),
+                cfg.variables
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect(),
+            ));
+        }
+        Ok(layers)
     }
 
     // ---------- ambientes ----------
@@ -512,6 +686,22 @@ fn stem(file_name: &str) -> String {
         .to_string()
 }
 
+fn copy_dir(from: &Path, to: &Path) -> Result<(), Error> {
+    std::fs::create_dir_all(to).map_err(|e| Error::io(to, e))?;
+    for e in std::fs::read_dir(from)
+        .map_err(|e| Error::io(from, e))?
+        .flatten()
+    {
+        let dst = to.join(e.file_name());
+        if e.path().is_dir() {
+            copy_dir(&e.path(), &dst)?;
+        } else {
+            std::fs::copy(e.path(), &dst).map_err(|err| Error::io(&dst, err))?;
+        }
+    }
+    Ok(())
+}
+
 /// `dir/base.ext`, ou `dir/base-2.ext`, `-3`... se já existir.
 fn unique(dir: &Path, base: &str, ext: &str) -> PathBuf {
     let first = dir.join(format!("{base}{ext}"));
@@ -631,6 +821,55 @@ mod tests {
                 .all(|n| matches!(n, Node::Request { .. }))
         );
         assert!(w.delete("").is_err());
+    }
+
+    #[test]
+    fn apagar_vai_para_a_lixeira_e_volta() {
+        let w = ws();
+        let f = w.create_folder("", "Pasta").unwrap();
+        let p = w.create_request(&f, &req("Um", "GET")).unwrap();
+        let id = w.delete(&f).unwrap();
+        assert!(!w.resolve(&f).unwrap().exists());
+        assert_eq!(
+            std::fs::read_to_string(w.root.join(".raven/.gitignore")).unwrap(),
+            "*\n"
+        );
+        assert_eq!(w.restore(&id).unwrap(), f);
+        assert!(w.resolve(&p).unwrap().is_file());
+        assert!(w.restore(&id).is_err());
+        assert!(w.restore("../x").is_err());
+        // Se o nome foi ocupado nesse meio tempo, volta com sufixo.
+        let id = w.delete(&p).unwrap();
+        w.create_request(&f, &req("Um", "POST")).unwrap();
+        assert_eq!(w.restore(&id).unwrap(), "pasta/um-2.yaml");
+    }
+
+    #[test]
+    fn mover_e_duplicar() {
+        let w = ws();
+        let a = w.create_folder("", "A").unwrap();
+        let b = w.create_folder("", "B").unwrap();
+        let p = w.create_request(&a, &req("Req", "GET")).unwrap();
+        let moved = w.move_item(&p, &b).unwrap();
+        assert_eq!(moved, "b/req.yaml");
+        assert_eq!(w.move_item(&moved, &b).unwrap(), moved);
+        assert!(w.move_item(&a, &a).is_err());
+        let sub = w.create_folder(&a, "Sub").unwrap();
+        assert!(w.move_item(&a, &sub).is_err());
+        assert_eq!(w.move_item(&b, &a).unwrap(), "a/b");
+        assert_eq!(w.move_item("a/b/req.yaml", "").unwrap(), "req.yaml");
+
+        let copy = w.duplicate("req.yaml").unwrap();
+        assert_eq!(copy, "req-copia.yaml");
+        assert_eq!(w.read_request(&copy).unwrap().name, "Req (cópia)");
+        w.create_request("a", &req("Dentro", "GET")).unwrap();
+        let fcopy = w.duplicate("a").unwrap();
+        assert_eq!(fcopy, "a-copia");
+        assert!(w.resolve("a-copia/dentro.yaml").unwrap().is_file());
+        assert_eq!(
+            w.folder_config("a-copia").unwrap().name.as_deref(),
+            Some("A (cópia)")
+        );
     }
 
     #[test]

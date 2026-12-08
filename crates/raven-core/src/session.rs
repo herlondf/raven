@@ -151,6 +151,16 @@ pub struct Session {
     pub(crate) history: Mutex<Option<crate::history::History>>,
 }
 
+/// Uma variável como a requisição a enxerga (ver `Session::variables`).
+#[derive(Debug, Clone, Serialize)]
+pub struct VarInfo {
+    pub key: String,
+    pub value: String,
+    /// "workspace", "pasta X", "ambiente dev" ou "script (vars.set)".
+    pub source: String,
+    pub secret: bool,
+}
+
 impl Session {
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
@@ -279,10 +289,29 @@ impl Session {
         Ok(new_path)
     }
 
-    pub fn delete(&self, path: &str) -> Result<(), Error> {
-        self.workspace()?.delete(path)?;
+    /// Vai para a lixeira. Devolve o id para `restore`.
+    pub fn delete(&self, path: &str) -> Result<String, Error> {
+        let id = self.workspace()?.delete(path)?;
         self.emit(Event::TreeChanged);
-        Ok(())
+        Ok(id)
+    }
+
+    pub fn restore(&self, trash_id: &str) -> Result<String, Error> {
+        let path = self.workspace()?.restore(trash_id)?;
+        self.emit(Event::TreeChanged);
+        Ok(path)
+    }
+
+    pub fn move_item(&self, path: &str, dest_folder: &str) -> Result<String, Error> {
+        let new_path = self.workspace()?.move_item(path, dest_folder)?;
+        self.emit(Event::TreeChanged);
+        Ok(new_path)
+    }
+
+    pub fn duplicate(&self, path: &str) -> Result<String, Error> {
+        let new_path = self.workspace()?.duplicate(path)?;
+        self.emit(Event::TreeChanged);
+        Ok(new_path)
     }
 
     pub fn folder_config(&self, path: &str) -> Result<FolderConfig, Error> {
@@ -397,6 +426,41 @@ impl Session {
             name: name.map(Into::into),
         });
         Ok(())
+    }
+
+    /// Todas as variáveis que valem para a requisição (`path`), com o valor
+    /// efetivo e a camada de onde ele vem: workspace < pasta < ambiente < script.
+    pub fn variables(&self, path: Option<&str>) -> Result<Vec<VarInfo>, Error> {
+        let ws = self.workspace()?;
+        let mut out: IndexMap<String, VarInfo> = IndexMap::new();
+        let mut put = |key: String, value: String, source: String, secret: bool| {
+            out.shift_remove(&key);
+            out.insert(
+                key.clone(),
+                VarInfo {
+                    key,
+                    value,
+                    source,
+                    secret,
+                },
+            );
+        };
+        for (source, vars) in ws.variable_layers(path)? {
+            for (k, v) in vars {
+                put(k, v, source.clone(), false);
+            }
+        }
+        if let Some(env) = self.active_environment() {
+            for v in ws.read_environment(&env)?.variables {
+                put(v.key, v.value, format!("ambiente {env}"), v.secret);
+            }
+        }
+        for (k, v) in self.runtime_vars() {
+            put(k, v, "script (vars.set)".into(), false);
+        }
+        let mut list: Vec<VarInfo> = out.into_values().collect();
+        list.sort_by_key(|a| a.key.to_lowercase());
+        Ok(list)
     }
 
     pub fn runtime_vars(&self) -> HashMap<String, String> {
@@ -608,6 +672,9 @@ impl Session {
         let mut all_vars = inherited.variables.clone();
         all_vars.extend(env.clone());
         all_vars.extend(runtime.clone());
+        if let Ok(text) = serde_json::to_string(&req) {
+            crate::vars::add_dynamic(&mut all_vars, &text);
+        }
 
         out.sent = Some(SentRequest {
             method: req.method.trim().to_uppercase(),

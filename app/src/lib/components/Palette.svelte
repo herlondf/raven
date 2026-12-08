@@ -1,0 +1,447 @@
+<script lang="ts">
+  // Paleta: Ctrl+K (comandos e requisições) e Ctrl+P (só requisições).
+  import Icon from "./Icon.svelte";
+  import Highlight from "./Highlight.svelte";
+  import { store, isDirty } from "$lib/store.svelte";
+  import { ui } from "$lib/ui.svelte";
+  import { api, pickFolder } from "$lib/api";
+  import { allRequests, fuzzy } from "$lib/match";
+  import { methodColor } from "$lib/format";
+  import { tick } from "svelte";
+
+  interface Item {
+    id: string;
+    group: string;
+    label: string;
+    detail?: string;
+    icon?: string;
+    method?: string;
+    shortcut?: string;
+    run: () => void;
+  }
+
+  const RECENT_KEY = "raven.recentCommands";
+  let query = $state("");
+  let selected = $state(0);
+  let input = $state<HTMLInputElement | null>(null);
+  let list = $state<HTMLDivElement | null>(null);
+
+  function recent(): string[] {
+    try {
+      return JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]");
+    } catch {
+      return [];
+    }
+  }
+
+  function focusUrl() {
+    setTimeout(() => {
+      const el = document.querySelector<HTMLInputElement>('[data-testid="url-input"]');
+      el?.focus();
+      el?.select();
+    });
+  }
+
+  /** Fala com a ResponseView da aba ativa (ela ouve "raven:response"). */
+  function responseCmd(detail: { mode?: string; focus?: string; save?: boolean }) {
+    setTimeout(() => window.dispatchEvent(new CustomEvent("raven:response", { detail })));
+  }
+
+  function commands(): Item[] {
+    const t = store.activeTab;
+    const ws = !!store.workspace;
+    const c: Item[] = [];
+    const add = (group: string, id: string, label: string, run: () => void, icon?: string, shortcut?: string, when = true) => {
+      if (when) c.push({ id, group, label, run, icon, shortcut });
+    };
+    add("Requisição", "send", "Enviar", () => t && store.send(t), "send", "Ctrl+Enter", !!t);
+    add("Requisição", "save", "Salvar", () => t && (t.path ? store.saveTab(t) : document.querySelector<HTMLButtonElement>('[data-testid="save-button"]')?.click()), "save", "Ctrl+S", !!t);
+    add("Requisição", "new-scratch", "Nova requisição avulsa", () => store.newScratch(), "plus", "Ctrl+T");
+    add("Requisição", "new-request", "Nova requisição na collection", () => store.createRequestIn(""), "file-plus", undefined, ws);
+    add("Requisição", "new-folder", "Nova pasta", () => store.newFolderIn(""), "folder-plus", undefined, ws);
+    add("Requisição", "close-tab", "Fechar aba", () => t && store.closeTab(t.id), "x", "Ctrl+W", !!t);
+    add("Requisição", "reopen-tab", "Reabrir aba fechada", () => store.reopenClosed(), "undo", "Ctrl+Shift+T");
+    add("Requisição", "close-saved", "Fechar as abas salvas", () => store.closeTabs(store.tabs.filter((x) => !isDirty(x)).map((x) => x.id)), "x", undefined, store.tabs.length > 0);
+    add("Requisição", "duplicate", "Duplicar a requisição atual", () => t?.path && store.duplicateItem(t.path), "duplicate", undefined, !!t?.path);
+    add("Requisição", "rename", "Renomear a requisição atual", () => t?.path && store.renameItem(t.path, t.name), "pencil", undefined, !!t?.path);
+    add("Requisição", "run-current", "Rodar testes da requisição atual", () => t?.path && store.runTarget(t.path), "play", undefined, !!t?.path);
+    add("Requisição", "focus-url", "Ir para a URL", () => focusUrl(), "link", "Ctrl+L", !!t);
+    add("Requisição", "cancel", "Cancelar o envio", () => t && store.cancel(t), "stop", undefined, !!t?.sending);
+    const r = !!t?.outcome?.response;
+    add("Resposta", "resp-pretty", "Resposta: formatada", () => responseCmd({ mode: "pretty" }), "code", undefined, r);
+    add("Resposta", "resp-tree", "Resposta: árvore do JSON", () => responseCmd({ mode: "tree" }), "tree-structure", undefined, r);
+    add("Resposta", "resp-raw", "Resposta: bruta", () => responseCmd({ mode: "raw" }), "file-text", undefined, r);
+    add("Resposta", "resp-preview", "Resposta: prévia (HTML, imagem, PDF)", () => responseCmd({ mode: "preview" }), "eye", undefined, r);
+    add("Resposta", "resp-filter", "Filtrar o JSON da resposta", () => responseCmd({ focus: "filter" }), "funnel", undefined, r);
+    add("Resposta", "resp-search", "Buscar no corpo da resposta", () => responseCmd({ focus: "search" }), "search", undefined, r);
+    add("Resposta", "resp-save", "Salvar a resposta em arquivo", () => responseCmd({ save: true }), "save", undefined, r);
+    add("Aparência", "layout", ui.layout === "columns" ? "Resposta embaixo da requisição" : "Resposta ao lado da requisição", () =>
+      (ui.layout = ui.layout === "columns" ? "rows" : "columns"), ui.layout === "columns" ? "split-v" : "split-h");
+    add("Requisição", "delete", "Apagar a requisição atual", () => t?.path && store.deleteItem(t.path, t.name), "trash", undefined, !!t?.path);
+
+    const views: [string, string, string][] = [
+      ["requests", "Requisições", "requests"],
+      ["environments", "Ambientes", "environments"],
+      ["runner", "Runner", "runner"],
+      ["mock", "Mock server", "mock"],
+      ["webhook", "Webhooks", "webhook"],
+      ["monitors", "Monitors", "monitors"],
+      ["history", "Histórico", "history"],
+      ["settings", "Ajustes", "settings"],
+    ];
+    views.forEach(([v, label, icon], i) =>
+      add("Ir para", `view-${v}`, label, () => (store.view = v as typeof store.view), icon, `Ctrl+${i + 1}`, ws),
+    );
+    add("Ir para", "open-quick", "Abrir requisição…", () => setTimeout(() => (store.palette = "requests")), "search", "Ctrl+P", ws);
+    add("Ir para", "filter-tree", "Filtrar a árvore", () => {
+      store.view = "requests";
+      setTimeout(() => document.querySelector<HTMLInputElement>('[data-testid="tree-filter"]')?.focus());
+    }, "funnel", "Ctrl+Shift+F", ws);
+
+    if (ws) {
+      add("Ambiente", "env-none", "Ambiente: nenhum", () => store.setEnvironment(null), "globe", undefined, store.activeEnv !== null);
+      for (const e of store.environments)
+        add("Ambiente", `env-${e}`, `Ambiente: ${e}`, () => store.setEnvironment(e), "globe", undefined, store.activeEnv !== e);
+    }
+
+    add("Workspace", "run-all", "Rodar todos os testes", () => store.runTarget(""), "play", undefined, ws);
+    add("Workspace", "import", "Importar do Postman", () => (store.view = "settings"), "import", undefined, ws);
+    add("Workspace", "switch-ws", "Trocar de workspace", () => api.closeWorkspace(), "switch", undefined, ws);
+    add("Workspace", "open-ws", "Abrir workspace…", async () => {
+      const dir = await pickFolder("Abrir workspace (pasta com raven.yaml)");
+      if (dir) await store.openWorkspace(dir);
+    }, "folder-open");
+
+    const mockOn = !!store.mock?.running;
+    add("Servidores", "mock", mockOn ? "Desligar o mock server" : "Ligar o mock server", () =>
+      store.attempt(() => (mockOn ? api.stopMock() : api.startMock(null))), "mock", undefined, ws);
+    const hookOn = !!store.webhook?.running;
+    add("Servidores", "webhook", hookOn ? "Desligar os webhooks" : "Ligar os webhooks", () =>
+      store.attempt(() => (hookOn ? api.stopWebhook() : api.startWebhook(null))), "webhook", undefined, ws);
+
+    const mcp = store.mcp;
+    add("IA", "mcp", mcp?.running ? "Desligar o controle por IA (MCP)" : "Ligar o controle por IA (MCP)", async () => {
+      const m = await store.attempt(() => api.setMcp(!mcp?.running, mcp?.port ?? 7717));
+      if (m) store.mcp = m;
+    }, "robot");
+    add("IA", "recording", store.recording ? "Desligar o modo gravação" : "Ligar o modo gravação", () =>
+      store.attempt(() => api.setRecording(!store.recording)), "record");
+
+    const themes: [typeof ui.theme, string, string][] = [
+      ["dark", "Tema escuro", "moon"],
+      ["light", "Tema claro", "sun"],
+      ["contrast", "Tema de alto contraste", "eye"],
+      ["system", "Tema do sistema", "monitor"],
+    ];
+    for (const [th, label, icon] of themes) add("Aparência", `theme-${th}`, label, () => (ui.theme = th), icon, undefined, ui.theme !== th);
+    add("Aparência", "density", ui.density === "compact" ? "Densidade confortável" : "Densidade compacta", () =>
+      (ui.density = ui.density === "compact" ? "comfortable" : "compact"), "list");
+    add("Aparência", "zoom-in", "Aumentar o zoom", () => ui.zoomIn(), "plus", "Ctrl+=");
+    add("Aparência", "zoom-out", "Diminuir o zoom", () => ui.zoomOut(), "x", "Ctrl+-");
+    add("Aparência", "zoom-reset", "Zoom 100%", () => ui.zoomReset(), "arrows-out", "Ctrl+0", ui.zoom !== 1);
+    return c;
+  }
+
+  function requests(): Item[] {
+    return allRequests(store.tree).map((r) => ({
+      id: `req:${r.path}`,
+      group: "Requisições",
+      label: r.name,
+      detail: r.folder || undefined,
+      method: r.method,
+      run: () => store.openRequest(r.path),
+    }));
+  }
+
+  const items = $derived.by(() => {
+    const mode = store.palette;
+    if (!mode) return [] as Item[];
+    void store.tree;
+    const pool = mode === "requests" ? requests() : [...commands(), ...requests()];
+    if (!query.trim()) {
+      if (mode === "requests") {
+        const open = new Set(store.tabs.map((t) => t.path));
+        return pool.sort((a, b) => Number(open.has(b.id.slice(4))) - Number(open.has(a.id.slice(4))));
+      }
+      const r = recent();
+      const cmds = pool.filter((i) => i.group !== "Requisições");
+      const used = r.map((id) => cmds.find((i) => i.id === id)).filter(Boolean) as Item[];
+      return [...used.map((i) => ({ ...i, group: "Usados recentemente" })), ...cmds.filter((i) => !r.includes(i.id))];
+    }
+    return pool
+      .map((i) => ({ i, m: fuzzy(i.detail ? `${i.label} ${i.detail}` : i.label, query) ?? (i.method ? fuzzy(`${i.method} ${i.label}`, query) : null) }))
+      .filter((x) => x.m)
+      .sort((a, b) => b.m!.score - a.m!.score + (a.i.group === "Requisições" ? 0.5 : 0) - (b.i.group === "Requisições" ? 0.5 : 0))
+      .slice(0, 60)
+      .map((x) => x.i)
+      .sort((a, b) => groupRank(a.group) - groupRank(b.group));
+  });
+
+  function groupRank(g: string) {
+    return g === "Requisições" ? 1 : 0;
+  }
+
+  $effect(() => {
+    if (store.palette) {
+      query = "";
+      selected = 0;
+      tick().then(() => input?.focus());
+    }
+  });
+
+  $effect(() => {
+    void query;
+    selected = 0;
+  });
+
+  $effect(() => {
+    const el = list?.querySelector(`[data-index="${selected}"]`);
+    el?.scrollIntoView({ block: "nearest" });
+  });
+
+  function choose(item: Item | undefined) {
+    if (!item) return;
+    store.palette = null;
+    if (!item.id.startsWith("req:")) {
+      const r = [item.id, ...recent().filter((x) => x !== item.id)].slice(0, 5);
+      localStorage.setItem(RECENT_KEY, JSON.stringify(r));
+    }
+    item.run();
+  }
+
+  function onKey(e: KeyboardEvent) {
+    if (e.key === "ArrowDown") selected = Math.min(selected + 1, items.length - 1);
+    else if (e.key === "ArrowUp") selected = Math.max(selected - 1, 0);
+    else if (e.key === "PageDown") selected = Math.min(selected + 8, items.length - 1);
+    else if (e.key === "PageUp") selected = Math.max(selected - 8, 0);
+    else if (e.key === "Enter") choose(items[selected]);
+    else if (e.key === "Escape") store.palette = null;
+    else return;
+    e.preventDefault();
+  }
+</script>
+
+{#if store.palette}
+  <div class="backdrop" role="presentation" onclick={() => (store.palette = null)}></div>
+  <div class="palette" role="dialog" aria-label="Paleta de comandos" data-testid="palette">
+    <label class="search">
+      <Icon name={store.palette === "requests" ? "search" : "command"} size={17} />
+      <input
+        bind:this={input}
+        bind:value={query}
+        onkeydown={onKey}
+        placeholder={store.palette === "requests" ? "Abrir requisição pelo nome, pasta ou método" : "Digite um comando ou o nome de uma requisição"}
+        spellcheck="false"
+        role="combobox"
+        aria-expanded="true"
+        aria-controls="palette-list"
+        aria-activedescendant="palette-{selected}"
+        data-testid="palette-input"
+      />
+    </label>
+    <div class="list" id="palette-list" role="listbox" bind:this={list}>
+      {#each items as item, i (item.id + item.group)}
+        {#if i === 0 || items[i - 1].group !== item.group}
+          <div class="group">{item.group}</div>
+        {/if}
+        <button
+          id="palette-{i}"
+          role="option"
+          aria-selected={i === selected}
+          class:sel={i === selected}
+          data-index={i}
+          onmousemove={() => (selected = i)}
+          onclick={() => choose(item)}
+          data-testid="palette-item-{item.id}"
+        >
+          {#if item.method}
+            <span class="method" style:color={methodColor(item.method)}>{item.method === "DELETE" ? "DEL" : item.method}</span>
+          {:else}
+            <span class="ic"><Icon name={item.icon ?? "command"} size={15} /></span>
+          {/if}
+          <span class="label"><Highlight text={item.label} {query} /></span>
+          {#if item.detail}<span class="detail"><Highlight text={item.detail} {query} /></span>{/if}
+          {#if item.shortcut}<span class="sc">{item.shortcut}</span>{/if}
+        </button>
+      {:else}
+        <p class="none">Nada encontrado para "{query}".</p>
+      {/each}
+    </div>
+    <div class="foot">
+      <span><kbd>↑</kbd><kbd>↓</kbd> mover</span>
+      <span><kbd>Enter</kbd> executar</span>
+      <span><kbd>Esc</kbd> fechar</span>
+      <span class="spacer"></span>
+      <span>{store.palette === "requests" ? "Ctrl+K para comandos" : "Ctrl+P só requisições"}</span>
+    </div>
+  </div>
+{/if}
+
+<style>
+  .backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgb(0 0 0 / 0.35);
+    z-index: 55;
+    animation: fade 0.1s ease-out;
+  }
+
+  @keyframes fade {
+    from {
+      opacity: 0;
+    }
+  }
+
+  .palette {
+    position: fixed;
+    top: 72px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(640px, 92vw);
+    max-height: min(560px, calc(100vh - 120px));
+    display: flex;
+    flex-direction: column;
+    background: var(--surface-2);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-large);
+    box-shadow: var(--shadow);
+    z-index: 56;
+    overflow: hidden;
+    animation: drop 0.12s ease-out;
+  }
+
+  @keyframes drop {
+    from {
+      opacity: 0;
+      transform: translateX(-50%) translateY(-6px);
+    }
+  }
+
+  .search {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 14px;
+    height: 48px;
+    border-bottom: 1px solid var(--border);
+    color: var(--muted);
+  }
+
+  .search input {
+    flex: 1;
+    border: 0;
+    outline: none;
+    background: none;
+    font-size: 15px;
+    color: var(--text);
+  }
+
+  .list {
+    flex: 1;
+    overflow: auto;
+    padding: 4px 6px 6px;
+  }
+
+  .group {
+    padding: 10px 8px 4px;
+    font-size: 10.5px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: var(--faint);
+  }
+
+  button {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 32px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: var(--radius);
+    background: none;
+    text-align: left;
+  }
+
+  button.sel {
+    background: var(--accent);
+    color: var(--accent-text);
+  }
+
+  button.sel .ic,
+  button.sel .detail,
+  button.sel .sc,
+  button.sel .method {
+    color: inherit !important;
+    opacity: 0.85;
+  }
+
+  button.sel :global(mark) {
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  .ic {
+    display: inline-flex;
+    color: var(--muted);
+  }
+
+  .method {
+    width: 34px;
+    font-family: var(--mono);
+    font-size: 9.5px;
+    font-weight: 700;
+    flex: none;
+  }
+
+  .label {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .detail {
+    flex: 1;
+    min-width: 0;
+    font-size: 12px;
+    color: var(--faint);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .label + .sc {
+    margin-left: auto;
+  }
+
+  .sc {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--faint);
+  }
+
+  .none {
+    padding: 16px;
+    color: var(--muted);
+  }
+
+  .foot {
+    display: flex;
+    gap: 14px;
+    align-items: center;
+    padding: 8px 14px;
+    border-top: 1px solid var(--border);
+    font-size: 11.5px;
+    color: var(--faint);
+  }
+
+  .foot kbd {
+    margin-right: 3px;
+  }
+
+  .spacer {
+    flex: 1;
+  }
+</style>
