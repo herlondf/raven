@@ -74,7 +74,8 @@ fn request_schema() -> Value {
         "properties": {
             "name": { "type": "string" },
             "method": { "type": "string", "description": "GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS" },
-            "url": { "type": "string", "description": "Aceita {{variaveis}}." },
+            "url": { "type": "string", "description": "Aceita {{variaveis}} e :parametros no caminho (/users/:id)." },
+            "path_params": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Valores dos :parametros do caminho, ex.: {\"id\": \"7\"}" },
             "headers": { "type": "object", "additionalProperties": { "type": "string" } },
             "body": {
                 "type": "object",
@@ -441,6 +442,13 @@ pub async fn call(session: &Arc<Session>, name: &str, args: Value) -> R {
             }
             if let Some(v) = changes.get("url").and_then(Value::as_str) {
                 req.url = v.into();
+            }
+            if let Some(v) = changes.get("path_params") {
+                req.path_params = if v.is_null() {
+                    Default::default()
+                } else {
+                    serde_json::from_value(v.clone())?
+                };
             }
             if let Some(v) = changes.get("headers") {
                 req.headers = serde_json::from_value::<IndexMap<String, String>>(v.clone())?;

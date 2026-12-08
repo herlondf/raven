@@ -163,6 +163,14 @@ fn convert_request(
         url: convert_url(r.get("url")),
         ..Default::default()
     };
+    // Valores dos `:id` do caminho.
+    if let Some(vars) = r.pointer("/url/variable").and_then(Value::as_array) {
+        for v in vars {
+            if let Some(k) = v.get("key").and_then(Value::as_str) {
+                req.path_params.insert(k.into(), value_str(v.get("value")));
+            }
+        }
+    }
     if let Some(headers) = r.get("header").and_then(Value::as_array) {
         for h in headers {
             if h.get("disabled").and_then(Value::as_bool) == Some(true) {

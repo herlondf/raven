@@ -11,6 +11,9 @@ pub struct Request {
     pub method: String,
     #[serde(default)]
     pub url: String,
+    /// Valores dos `:nome` do caminho (`/users/:id`). Podem ter `{{variáveis}}`.
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    pub path_params: IndexMap<String, String>,
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
     pub headers: IndexMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -169,12 +172,48 @@ fn default_status() -> u16 {
     200
 }
 
+/// Troca `:nome` no caminho da URL pelo valor (só segmentos inteiros, fora
+/// do host e da query). Sem valor, o `:nome` fica como está.
+pub fn apply_path_params(url: &str, params: &IndexMap<String, String>) -> String {
+    if params.is_empty() {
+        return url.to_string();
+    }
+    let (base, rest) = match url.find(['?', '#']) {
+        Some(i) => url.split_at(i),
+        None => (url, ""),
+    };
+    // Pula o esquema e o host (e um {{base_url}} no começo).
+    let start = if let Some(i) = base.find("://") {
+        base[i + 3..]
+            .find('/')
+            .map(|j| i + 3 + j)
+            .unwrap_or(base.len())
+    } else if base.starts_with("{{") {
+        base.find("}}").map(|i| i + 2).unwrap_or(0)
+    } else {
+        0
+    };
+    let (head, path) = base.split_at(start);
+    let path = path
+        .split('/')
+        .map(
+            |seg| match seg.strip_prefix(':').and_then(|n| params.get(n)) {
+                Some(v) if !v.is_empty() => v.clone(),
+                _ => seg.to_string(),
+            },
+        )
+        .collect::<Vec<_>>()
+        .join("/");
+    format!("{head}{path}{rest}")
+}
+
 impl Default for Request {
     fn default() -> Self {
         Self {
             name: String::new(),
             method: default_method(),
             url: String::new(),
+            path_params: IndexMap::new(),
             headers: IndexMap::new(),
             body: None,
             scripts: None,
@@ -182,5 +221,29 @@ impl Default for Request {
             options: RequestOptions::default(),
             examples: Vec::new(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn troca_parametros_do_caminho() {
+        let p: IndexMap<String, String> = [
+            ("id".into(), "7".into()),
+            ("sub".into(), "{{x}}".into()),
+            ("vazio".into(), "".into()),
+        ]
+        .into();
+        assert_eq!(
+            apply_path_params("{{base_url}}/users/:id/itens/:sub?q=:id", &p),
+            "{{base_url}}/users/7/itens/{{x}}?q=:id"
+        );
+        assert_eq!(
+            apply_path_params("http://h:8080/a/:id/:vazio/:outro", &p),
+            "http://h:8080/a/7/:vazio/:outro"
+        );
+        assert_eq!(apply_path_params("/users/:idade", &p), "/users/:idade");
     }
 }

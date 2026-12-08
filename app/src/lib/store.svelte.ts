@@ -1,6 +1,7 @@
 // Estado da tela. Tudo que muda no núcleo chega como evento "raven"
 // (de um clique, do MCP ou de um monitor) e é tratado em `handle`.
 
+import { pathParams } from "./query";
 import { listen } from "@tauri-apps/api/event";
 import { api } from "./api";
 import { recordFrom, rowsFrom } from "./format";
@@ -62,6 +63,8 @@ export interface Tab {
   /** `null` = herda da pasta. */
   auth: Auth | null;
   options: RequestOptions;
+  /** Valores dos `:nome` do caminho (guarda até os que saíram da URL, para não perder ao editar). */
+  pathParams: Record<string, string>;
   examples: Example[];
   /** Snapshot do que está no disco, para saber se há alteração. */
   saved: string;
@@ -147,6 +150,9 @@ export function toRequest(t: Tab): Request {
   if (t.options.follow_redirects != null) o.follow_redirects = t.options.follow_redirects;
   if (t.options.verify_tls != null) o.verify_tls = t.options.verify_tls;
   if (Object.keys(o).length) req.options = o;
+  const pp: Record<string, string> = {};
+  for (const n of pathParams(t.url)) if (t.pathParams[n]) pp[n] = t.pathParams[n];
+  if (Object.keys(pp).length) req.path_params = pp;
   if (t.examples.length) req.examples = t.examples;
   return req;
 }
@@ -175,6 +181,7 @@ function tabFrom(path: string | null, req: Request, saved = true): Tab {
     post: req.scripts?.post ?? "",
     auth: req.auth ? JSON.parse(JSON.stringify(req.auth)) : null,
     options: { ...(req.options ?? {}) },
+    pathParams: { ...(req.path_params ?? {}) },
     examples: req.examples ?? [],
     saved: "",
     outcome: null,

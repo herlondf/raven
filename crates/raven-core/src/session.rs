@@ -200,6 +200,7 @@ impl Session {
         mut req: Request,
         lang: &str,
     ) -> Result<String, Error> {
+        req.url = crate::model::apply_path_params(&req.url, &req.path_params);
         let ws = self.workspace().ok();
         let inherited = match (&ws, path) {
             (Some(ws), Some(p)) => ws.inherited(p)?,
@@ -728,6 +729,7 @@ impl Session {
         data: &HashMap<String, String>,
         out: &mut SendOutcome,
     ) -> Result<(), Error> {
+        req.url = crate::model::apply_path_params(&req.url, &req.path_params);
         let ws = self.workspace().ok();
         let inherited = match (&ws, path) {
             (Some(ws), Some(p)) => ws.inherited(p)?,

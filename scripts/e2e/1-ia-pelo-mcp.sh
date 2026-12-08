@@ -48,6 +48,9 @@ tool run_collection '{"target":"usuarios","data":[{"x":"1"},{"x":"2"}],"delay_ms
 check 'r["report"]["iterations"] == 2 and r["report"]["requests"] == 2 * len({i["path"] for i in r["report"]["items"]})' "runner com dados: uma volta por linha"
 check 'open("/tmp/raven-e2e-junit.xml").read().count("<testsuite ") == r["report"]["requests"]' "relatório JUnit gravado"
 
+tool send_request '{"request":{"method":"GET","url":"{{base_url}}/users/:id","path_params":{"id":"9"}}}'
+check 'r["sent"]["url"].endswith("/users/9")' "parâmetro :id do caminho trocado"
+
 tool send_request '{"request":{"method":"GET","url":"{{base_url}}/nao-existe"}}'
 check 'r["response"]["status"] == 404' "avulsa 404 no mock"
 sleep 1; shot 06-avulsa-404

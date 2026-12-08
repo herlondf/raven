@@ -75,6 +75,7 @@ export interface Request {
   /** Ausente: herda da pasta. */
   auth?: Auth;
   options?: RequestOptions;
+  path_params?: Record<string, string>;
   examples?: Example[];
 }
 

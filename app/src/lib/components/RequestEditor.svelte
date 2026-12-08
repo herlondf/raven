@@ -11,7 +11,7 @@
   import { api, pickAnyFile } from "$lib/api";
   import { methodColor, parentOf, prettyJson } from "$lib/format";
   import { METHODS, type Auth, type BodyMode, type Row } from "$lib/types";
-  import { parseQuery, withQuery } from "$lib/query";
+  import { parseQuery, pathParams, withQuery } from "$lib/query";
   import AuthEditor from "./AuthEditor.svelte";
   import { untrack } from "svelte";
 
@@ -92,7 +92,12 @@
   function paramsChanged() {
     tab.url = withQuery(tab.url, paramRows);
   }
-  const paramCount = $derived(parseQuery(tab.url).length);
+  const pathNames = $derived(pathParams(tab.url));
+  // Cada :nome da URL ganha um campo (vazio não conta como alteração).
+  $effect(() => {
+    for (const n of pathNames) if (untrack(() => tab.pathParams[n]) === undefined) tab.pathParams[n] = "";
+  });
+  const paramCount = $derived(parseQuery(tab.url).length + pathNames.length);
   const optionCount = $derived(
     [tab.options.timeout_ms, tab.options.follow_redirects, tab.options.verify_tls].filter((v) => v != null && v !== 0).length,
   );
@@ -261,8 +266,18 @@
       </div>
 
       {#if section === "params"}
+        {#if pathNames.length}
+          <h4 class="sub">Caminho</h4>
+          <div class="path-params" data-sensitive data-testid="path-params">
+            {#each pathNames as n (n)}
+              <span class="mono pname">:{n}</span>
+              <VarInput bind:value={tab.pathParams[n]} placeholder={"valor (aceita {{variável}})"} ariaLabel="Valor de :{n}" testid="path-param-{n}" />
+            {/each}
+          </div>
+          <h4 class="sub">Query</h4>
+        {/if}
         <div data-sensitive><KeyValueEditor bind:rows={paramRows} testid="param" onchange={paramsChanged} /></div>
-        <p class="hint">Editar aqui muda a URL, e o contrário também.</p>
+        <p class="hint">Editar aqui muda a URL, e o contrário também. Use <code>/users/:id</code> na URL para um campo de caminho.</p>
       {:else if section === "auth"}
         <div data-sensitive><AuthEditor bind:auth={tab.auth} inherited={inheritedAuth} /></div>
       {:else if section === "options"}
@@ -539,6 +554,28 @@
     font-family: var(--mono);
     font-size: 11.5px;
     opacity: 0.85;
+  }
+
+  .sub {
+    margin: 12px 14px 4px;
+    font-size: 11.5px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+  }
+
+  .path-params {
+    display: grid;
+    grid-template-columns: minmax(80px, max-content) minmax(0, 1fr);
+    align-items: center;
+    gap: 6px 10px;
+    padding: 4px 14px 8px;
+  }
+
+  .pname {
+    font-size: 12.5px;
+    color: var(--accent);
   }
 
   .options {
