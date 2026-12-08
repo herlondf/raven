@@ -47,6 +47,9 @@ pub struct FolderConfig {
     pub headers: IndexMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scripts: Option<Scripts>,
+    /// Vale para as requisições (e subpastas) que não definem a própria.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth: Option<crate::Auth>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -92,6 +95,8 @@ pub struct Inherited {
     pub headers: IndexMap<String, String>,
     /// Da raiz para a pasta mais próxima.
     pub scripts: Vec<Scripts>,
+    /// Da pasta mais próxima que define uma, e o nome dela.
+    pub auth: Option<(crate::Auth, String)>,
 }
 
 #[derive(Debug, Clone)]
@@ -523,6 +528,16 @@ impl Workspace {
             out.headers.extend(cfg.headers);
             if let Some(s) = cfg.scripts.filter(|s| !s.is_empty()) {
                 out.scripts.push(s);
+            }
+            if let Some(a) = cfg.auth.filter(|a| *a != crate::Auth::Inherit) {
+                let name = f
+                    .strip_prefix(self.collections())
+                    .ok()
+                    .and_then(|r| r.to_str())
+                    .filter(|r| !r.is_empty())
+                    .map(|r| r.replace('\\', "/"))
+                    .unwrap_or_else(|| "collections".into());
+                out.auth = Some((a, name));
             }
         }
         Ok(out)

@@ -21,6 +21,25 @@ export interface Example {
   body: string;
 }
 
+export type Auth =
+  | { type: "inherit" }
+  | { type: "none" }
+  | { type: "bearer"; token: string }
+  | { type: "basic"; username: string; password: string }
+  | { type: "api_key"; key: string; value: string; in?: "header" | "query" }
+  | {
+      type: "oauth2";
+      grant?: "client_credentials" | "password";
+      token_url: string;
+      client_id: string;
+      client_secret?: string;
+      scope?: string;
+      username?: string;
+      password?: string;
+    };
+
+export type AuthType = Auth["type"];
+
 export interface Request {
   name: string;
   method: string;
@@ -28,6 +47,8 @@ export interface Request {
   headers: Record<string, string>;
   body?: Body;
   scripts?: Scripts;
+  /** Ausente: herda da pasta. */
+  auth?: Auth;
   examples?: Example[];
 }
 
@@ -94,6 +115,7 @@ export interface Environment {
 }
 
 export interface FolderConfig {
+  auth?: Auth | null;
   name?: string | null;
   variables?: Record<string, string>;
   headers?: Record<string, string>;

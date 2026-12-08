@@ -6,7 +6,7 @@ I=(npx -y @modelcontextprotocol/inspector@latest --cli "$MCP" --transport http -
 rm -rf /tmp/e2e-insp && mkdir -p /tmp/e2e-insp
 
 "${I[@]}" --method tools/list --strict > "$LAST" 2>/tmp/insp.err
-check 'len(r["tools"]) == 32' "Inspector lista 32 ferramentas"
+check 'len(r["tools"]) == 33' "Inspector lista 33 ferramentas"
 check 'True' "$(grep -qiE 'warning|error' /tmp/insp.err && echo "ERRO Inspector reclamou do schema: $(head -c 200 /tmp/insp.err)" || echo schemas sem aviso no modo strict)"
 
 ins() { "${I[@]}" --method tools/call --tool-name "$@" > "$LAST" 2>/dev/null; python3 -c '

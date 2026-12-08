@@ -16,7 +16,8 @@ pub fn tempdir(tag: &str) -> PathBuf {
 
 /// Servidor HTTP de teste. Responde JSON com o que recebeu:
 /// `{"method", "path", "headers": {minúsculo: valor}, "body"}`.
-/// `/status/NNN` responde com esse status.
+/// `/status/NNN` responde com esse status. `/token` faz papel de servidor OAuth 2:
+/// devolve um `access_token` novo a cada chamada e o corpo que recebeu.
 pub async fn echo_server() -> String {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -66,9 +67,13 @@ pub async fn echo_server() -> String {
                     .strip_prefix("/status/")
                     .and_then(|s| s.parse().ok())
                     .unwrap_or(200);
-                let out = serde_json::json!({
-                    "method": method, "path": path, "headers": headers, "body": body,
-                })
+                let out = if path.starts_with("/token") {
+                    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+                    let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    serde_json::json!({"access_token": format!("tk-{n}"), "expires_in": 3600, "got": body})
+                } else {
+                    serde_json::json!({"method": method, "path": path, "headers": headers, "body": body})
+                }
                 .to_string();
                 let res = format!(
                     "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{out}",

@@ -10,7 +10,10 @@
   import { ui } from "$lib/ui.svelte";
   import { api, pickAnyFile } from "$lib/api";
   import { methodColor, parentOf, prettyJson } from "$lib/format";
-  import { METHODS, type BodyMode } from "$lib/types";
+  import { METHODS, type Auth, type BodyMode, type Row } from "$lib/types";
+  import { parseQuery, withQuery } from "$lib/query";
+  import AuthEditor from "./AuthEditor.svelte";
+  import { untrack } from "svelte";
 
   let { tab }: { tab: Tab } = $props();
 
@@ -49,8 +52,35 @@
     ]);
   }
 
-  type Section = "headers" | "body" | "scripts" | "examples";
-  let section = $state<Section>("headers");
+  type Section = "params" | "auth" | "headers" | "body" | "scripts" | "examples";
+  let section = $state<Section>("params");
+
+  // Params: linhas da query string, sincronizadas com a URL nos dois sentidos.
+  let paramRows = $state<Row[]>([]);
+  $effect(() => {
+    const fromUrl = parseQuery(tab.url);
+    const mine = untrack(() => paramRows).filter((r) => r.key !== "" || r.value !== "");
+    if (JSON.stringify(fromUrl) !== JSON.stringify(mine.map((r) => ({ key: r.key, value: r.value })))) paramRows = fromUrl;
+  });
+  function paramsChanged() {
+    tab.url = withQuery(tab.url, paramRows);
+  }
+  const paramCount = $derived(parseQuery(tab.url).length);
+
+  // Auth herdada (para mostrar de onde vem).
+  let inheritedAuth = $state<{ auth: Auth; from: string } | null>(null);
+  $effect(() => {
+    const p = tab.path;
+    void store.treeVersion;
+    if (!p) {
+      inheritedAuth = null;
+      return;
+    }
+    api.inheritedAuth(p).then((a) => (inheritedAuth = a)).catch(() => (inheritedAuth = null));
+  });
+  const authLabel = $derived(
+    tab.auth ? ({ none: "nenhuma", bearer: "bearer", basic: "basic", api_key: "api key", oauth2: "oauth2", inherit: "" } as const)[tab.auth.type] : inheritedAuth ? "herdada" : "",
+  );
   let scriptPhase = $state<"pre" | "post">("post");
 
   const headerCount = $derived(tab.headers.filter((h) => h.key.trim()).length);
@@ -169,6 +199,12 @@
     {#snippet first()}
     <section class="request">
       <div class="tabs" role="tablist">
+        <button role="tab" aria-selected={section === "params"} onclick={() => (section = "params")} data-testid="tab-params">
+          Params{#if paramCount}<span class="count">{paramCount}</span>{/if}
+        </button>
+        <button role="tab" aria-selected={section === "auth"} onclick={() => (section = "auth")} data-testid="tab-auth">
+          Auth{#if authLabel}<span class="count">{authLabel}</span>{/if}
+        </button>
         <button role="tab" aria-selected={section === "headers"} onclick={() => (section = "headers")} data-testid="tab-headers">
           Headers{#if headerCount}<span class="count">{headerCount}</span>{/if}
         </button>
@@ -183,7 +219,12 @@
         </button>
       </div>
 
-      {#if section === "headers"}
+      {#if section === "params"}
+        <div data-sensitive><KeyValueEditor bind:rows={paramRows} testid="param" onchange={paramsChanged} /></div>
+        <p class="hint">Editar aqui muda a URL, e o contrário também.</p>
+      {:else if section === "auth"}
+        <div data-sensitive><AuthEditor bind:auth={tab.auth} inherited={inheritedAuth} /></div>
+      {:else if section === "headers"}
         <div data-sensitive><KeyValueEditor bind:rows={tab.headers} testid="header" /></div>
         {#if tab.path && parentOf(tab.path)}
           <p class="hint">Headers da pasta entram quando a requisição não define o mesmo nome.</p>

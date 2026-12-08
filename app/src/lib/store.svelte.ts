@@ -5,6 +5,7 @@ import { listen } from "@tauri-apps/api/event";
 import { api } from "./api";
 import { recordFrom, rowsFrom } from "./format";
 import type {
+  Auth,
   BodyMode,
   Example,
   McpInfo,
@@ -56,6 +57,8 @@ export interface Tab {
   multipart: PartRow[];
   pre: string;
   post: string;
+  /** `null` = herda da pasta. */
+  auth: Auth | null;
   examples: Example[];
   /** Snapshot do que está no disco, para saber se há alteração. */
   saved: string;
@@ -135,6 +138,7 @@ export function toRequest(t: Tab): Request {
   if (t.pre.trim()) scripts.pre = t.pre;
   if (t.post.trim()) scripts.post = t.post;
   if (scripts.pre || scripts.post) req.scripts = scripts;
+  if (t.auth && t.auth.type !== "inherit") req.auth = JSON.parse(JSON.stringify(t.auth));
   if (t.examples.length) req.examples = t.examples;
   return req;
 }
@@ -161,6 +165,7 @@ function tabFrom(path: string | null, req: Request, saved = true): Tab {
     ),
     pre: req.scripts?.pre ?? "",
     post: req.scripts?.post ?? "",
+    auth: req.auth ? JSON.parse(JSON.stringify(req.auth)) : null,
     examples: req.examples ?? [],
     saved: "",
     outcome: null,
@@ -192,6 +197,8 @@ class Store {
   folderPath = $state("");
   envSelected = $state<string | null>(null);
   envVersion = $state(0);
+  /** Muda a cada alteração na árvore (arquivos de requisição ou pasta). */
+  treeVersion = $state(0);
   historyVersion = $state(0);
   recording = $state(false);
   mcp = $state<McpInfo | null>(null);
@@ -338,6 +345,7 @@ class Store {
         this.recent = (await api.appState()).recent;
         break;
       case "tree_changed":
+        this.treeVersion++;
         this.refreshVars(true);
         await this.refreshTree();
         await this.reloadCleanTabs();

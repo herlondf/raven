@@ -7,7 +7,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::workspace::{EnvVar, Environment, FolderConfig, Workspace};
-use crate::{Body, Error, Example, Part, Request, Scripts};
+use crate::{ApiKeyIn, Auth, Body, Error, Example, OAuthGrant, Part, Request, Scripts};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ImportReport {
@@ -133,13 +133,8 @@ fn folder_config(v: &Value, name: &str, trail: &str, rep: &mut ImportReport) -> 
         name: Some(name.into()),
         ..Default::default()
     };
-    let mut pre_auth = None;
-    if let Some(auth) = v.get("auth") {
-        pre_auth = convert_auth(auth, &mut cfg.headers, None, trail, rep);
-    }
-    let mut scripts = convert_events(v.get("event"), trail, rep);
-    prepend_pre(&mut scripts, pre_auth);
-    cfg.scripts = scripts;
+    cfg.auth = v.get("auth").and_then(|a| convert_auth(a, trail, rep));
+    cfg.scripts = convert_events(v.get("event"), trail, rep);
     cfg
 }
 
@@ -178,15 +173,9 @@ fn convert_request(
             }
         }
     }
-    let mut url = std::mem::take(&mut req.url);
-    let pre_auth = r
-        .get("auth")
-        .and_then(|a| convert_auth(a, &mut req.headers, Some(&mut url), trail, rep));
-    req.url = url;
+    req.auth = r.get("auth").and_then(|a| convert_auth(a, trail, rep));
     req.body = convert_body(r.get("body"), &req.headers, trail, rep);
-    let mut scripts = convert_events(item.get("event"), trail, rep);
-    prepend_pre(&mut scripts, pre_auth);
-    req.scripts = scripts;
+    req.scripts = convert_events(item.get("event"), trail, rep);
     if let Some(responses) = item.get("response").and_then(Value::as_array) {
         for (i, res) in responses.iter().enumerate() {
             let mut headers = IndexMap::new();
@@ -445,14 +434,8 @@ fn convert_body(
     }
 }
 
-/// Converte auth em header. Devolve um pré-script quando precisa calcular na hora.
-fn convert_auth(
-    auth: &Value,
-    headers: &mut IndexMap<String, String>,
-    url: Option<&mut String>,
-    trail: &str,
-    rep: &mut ImportReport,
-) -> Option<String> {
+/// Converte a auth do Postman. `inherit` (ou ausente) vira `None`: herda da pasta.
+fn convert_auth(auth: &Value, trail: &str, rep: &mut ImportReport) -> Option<Auth> {
     let kind = auth.get("type").and_then(Value::as_str)?;
     // v2.1: "bearer": [{key, value}]; v2.0: "bearer": {token: ...}
     let param = |k: &str| -> String {
@@ -467,39 +450,51 @@ fn convert_auth(
         }
     };
     match kind {
-        "noauth" | "inherit" => None,
-        "bearer" => {
-            headers.insert("Authorization".into(), format!("Bearer {}", param("token")));
-            None
-        }
-        "basic" => {
-            let (user, pass) = (param("username"), param("password"));
-            let pair = format!("{user}:{pass}");
-            if pair.contains("{{") {
-                let js = serde_json::to_string(&pair).unwrap();
-                Some(format!(
-                    "// Auth básica importada do Postman\nreq.setHeader(\"Authorization\", \"Basic \" + btoa(pm.variables.replaceIn({js})));"
-                ))
+        "inherit" => None,
+        "noauth" => Some(Auth::None),
+        "bearer" => Some(Auth::Bearer {
+            token: param("token"),
+        }),
+        "basic" => Some(Auth::Basic {
+            username: param("username"),
+            password: param("password"),
+        }),
+        "apikey" => Some(Auth::ApiKey {
+            key: param("key"),
+            value: param("value"),
+            location: if param("in") == "query" {
+                ApiKeyIn::Query
             } else {
-                headers.insert(
-                    "Authorization".into(),
-                    format!("Basic {}", base64(pair.as_bytes())),
-                );
-                None
-            }
-        }
-        "apikey" => {
-            let key = param("key");
-            let value = param("value");
-            if param("in") == "query" {
-                if let Some(u) = url {
-                    let sep = if u.contains('?') { '&' } else { '?' };
-                    u.push_str(&format!("{sep}{key}={value}"));
+                ApiKeyIn::Header
+            },
+        }),
+        "oauth2" => {
+            let grant = match param("grant_type").as_str() {
+                "" | "client_credentials" => OAuthGrant::ClientCredentials,
+                "password_credentials" | "password" => OAuthGrant::Password,
+                other => {
+                    rep.warnings.push(format!(
+                        "{trail}: auth oauth2 com grant {other} ainda não é suportada; use client credentials ou password"
+                    ));
+                    return None;
                 }
-            } else {
-                headers.insert(key, value);
+            };
+            let token_url = param("accessTokenUrl");
+            if token_url.is_empty() {
+                rep.warnings.push(format!(
+                    "{trail}: auth oauth2 sem a URL do token; preencha na aba Auth"
+                ));
+                return None;
             }
-            None
+            Some(Auth::Oauth2 {
+                grant,
+                token_url,
+                client_id: param("clientId"),
+                client_secret: param("clientSecret"),
+                scope: param("scope"),
+                username: param("username"),
+                password: param("password"),
+            })
         }
         other => {
             rep.warnings.push(format!(
@@ -547,15 +542,6 @@ fn convert_events(events: Option<&Value>, trail: &str, rep: &mut ImportReport) -
         }
     }
     (!s.is_empty()).then_some(s)
-}
-
-fn prepend_pre(scripts: &mut Option<Scripts>, extra: Option<String>) {
-    let Some(extra) = extra else { return };
-    let s = scripts.get_or_insert_with(Scripts::default);
-    s.pre = Some(match s.pre.take() {
-        Some(p) => format!("{extra}\n{p}"),
-        None => extra,
-    });
 }
 
 fn import_environment(ws: &Workspace, v: &Value) -> Result<ImportReport, Error> {
@@ -635,32 +621,6 @@ fn value_str(v: Option<&Value>) -> String {
     }
 }
 
-fn base64(input: &[u8]) -> String {
-    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::new();
-    for chunk in input.chunks(3) {
-        let b = [
-            chunk[0],
-            *chunk.get(1).unwrap_or(&0),
-            *chunk.get(2).unwrap_or(&0),
-        ];
-        let n = ((b[0] as u32) << 16) | ((b[1] as u32) << 8) | b[2] as u32;
-        out.push(T[(n >> 18) as usize & 63] as char);
-        out.push(T[(n >> 12) as usize & 63] as char);
-        out.push(if chunk.len() > 1 {
-            T[(n >> 6) as usize & 63] as char
-        } else {
-            '='
-        });
-        out.push(if chunk.len() > 2 {
-            T[n as usize & 63] as char
-        } else {
-            '='
-        });
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -685,7 +645,12 @@ mod tests {
         let root = w.folder_config("loja-api").unwrap();
         assert_eq!(root.name.as_deref(), Some("Loja API"));
         assert_eq!(root.variables["base_url"], "https://loja.exemplo.com");
-        assert_eq!(root.headers["Authorization"], "Bearer {{token}}");
+        assert_eq!(
+            root.auth,
+            Some(Auth::Bearer {
+                token: "{{token}}".into()
+            })
+        );
 
         let tree = w.tree().unwrap();
         let Node::Folder { children, .. } = &tree[0] else {
@@ -737,7 +702,13 @@ mod tests {
         );
 
         let basic = w.read_request("loja-api/admin-basico.yaml").unwrap();
-        assert_eq!(basic.headers["Authorization"], "Basic YWRtaW46MTIzNDU=");
+        assert_eq!(
+            basic.auth,
+            Some(Auth::Basic {
+                username: "admin".into(),
+                password: "12345".into()
+            })
+        );
         assert_eq!(basic.headers.get("X-Desligado"), None);
 
         let urlenc = w.read_request("loja-api/token-oauth.yaml").unwrap();
@@ -782,12 +753,5 @@ mod tests {
     fn json_desconhecido() {
         assert!(import(&ws(), "{\"a\":1}", "").is_err());
         assert!(import(&ws(), "nao json", "").is_err());
-    }
-
-    #[test]
-    fn base64_basico() {
-        assert_eq!(base64(b"admin:12345"), "YWRtaW46MTIzNDU=");
-        assert_eq!(base64(b"u:p"), "dTpw");
-        assert_eq!(base64(b"ab"), "YWI=");
     }
 }

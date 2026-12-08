@@ -149,6 +149,7 @@ pub struct Session {
     listeners: RwLock<Vec<Listener>>,
     pub(crate) servers: Mutex<crate::servers::Servers>,
     pub(crate) history: Mutex<Option<crate::history::History>>,
+    oauth: crate::auth::TokenCache,
 }
 
 /// Uma variável como a requisição a enxerga (ver `Session::variables`).
@@ -162,6 +163,16 @@ pub struct VarInfo {
 }
 
 impl Session {
+    /// A autenticação que a requisição herdaria das pastas, e de qual pasta vem.
+    pub fn inherited_auth(&self, request_path: &str) -> Result<Option<(crate::Auth, String)>, Error> {
+        Ok(self.workspace()?.inherited(request_path)?.auth)
+    }
+
+    /// Esquece os tokens OAuth 2 guardados (o próximo envio pede outro).
+    pub fn clear_oauth_tokens(&self) {
+        self.oauth.clear();
+    }
+
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
             client: crate::http::client(),
@@ -169,6 +180,7 @@ impl Session {
             listeners: RwLock::default(),
             servers: Mutex::default(),
             history: Mutex::default(),
+            oauth: crate::auth::TokenCache::default(),
         })
     }
 
@@ -588,6 +600,7 @@ impl Session {
             body: body_text(&req.body),
         };
 
+        let request_name = req.name.clone();
         let run_scripts = |codes: &[String],
                            phase: Phase,
                            sreq: &mut ScriptRequest,
@@ -604,7 +617,7 @@ impl Session {
                     code,
                     &ScriptInput {
                         phase,
-                        request_name: &req.name,
+                        request_name: &request_name,
                         request: sreq,
                         response,
                         env,
@@ -674,6 +687,19 @@ impl Session {
         all_vars.extend(runtime.clone());
         if let Ok(text) = serde_json::to_string(&req) {
             crate::vars::add_dynamic(&mut all_vars, &text);
+        }
+
+        // Autenticação: a da requisição, ou a herdada da pasta.
+        let auth = match &req.auth {
+            Some(a) if *a != crate::Auth::Inherit => Some(a.clone()),
+            _ => inherited.auth.as_ref().map(|(a, _)| a.clone()),
+        };
+        if let Some(auth) = auth
+            && let Err(e) =
+                crate::auth::apply(&self.client, &self.oauth, &auth, &mut req, &all_vars).await
+        {
+            self.commit_changes(ws.as_ref(), env_name.as_deref(), &env_changes, &var_changes)?;
+            return Err(e);
         }
 
         out.sent = Some(SentRequest {
@@ -981,6 +1007,70 @@ mod tests {
         assert!(ev.contains(&"active_environment".to_string()));
         assert_eq!(ev.last().unwrap(), "request_sent");
         assert!(s.set_active_environment(Some("nao-existe")).is_err());
+    }
+
+    #[tokio::test]
+    async fn auth_herdada_da_pasta_e_oauth2_com_cache() {
+        let (s, _) = session_with_ws();
+        let base = echo_server().await;
+        s.save_environment(&env(
+            "dev",
+            &[("base_url", &base, false), ("segredo", "xyz", true)],
+        ))
+        .unwrap();
+        s.set_active_environment(Some("dev")).unwrap();
+
+        // Pasta com Bearer; a requisição herda.
+        let api = s.create_folder("", "api").unwrap();
+        let cfg = FolderConfig {
+            auth: Some(crate::Auth::Bearer {
+                token: "{{segredo}}".into(),
+            }),
+            ..Default::default()
+        };
+        s.save_folder_config(&api, &cfg).unwrap();
+        let get = |name: &str, auth: Option<crate::Auth>| Request {
+            name: name.into(),
+            url: "{{base_url}}/eco".into(),
+            auth,
+            ..Default::default()
+        };
+        let p = s.create_request(&api, &get("herda", None)).unwrap();
+        let o = s.send_path(&p).await.unwrap();
+        let echo: serde_json::Value = serde_json::from_str(&o.response.unwrap().body).unwrap();
+        assert_eq!(echo["headers"]["authorization"], "Bearer xyz");
+
+        // "Sem autenticação" ganha da pasta.
+        let p = s
+            .create_request(&api, &get("sem", Some(crate::Auth::None)))
+            .unwrap();
+        let o = s.send_path(&p).await.unwrap();
+        let echo: serde_json::Value = serde_json::from_str(&o.response.unwrap().body).unwrap();
+        assert!(echo["headers"].get("authorization").is_none());
+
+        // OAuth 2: pede o token uma vez e reaproveita.
+        let oauth = crate::Auth::Oauth2 {
+            grant: crate::OAuthGrant::ClientCredentials,
+            token_url: "{{base_url}}/token".into(),
+            client_id: "app".into(),
+            client_secret: "{{segredo}}".into(),
+            scope: "ler".into(),
+            username: String::new(),
+            password: String::new(),
+        };
+        let p = s.create_request(&api, &get("oauth", Some(oauth))).unwrap();
+        let first = s.send_path(&p).await.unwrap();
+        let second = s.send_path(&p).await.unwrap();
+        let auth_of = |o: &SendOutcome| {
+            let v: serde_json::Value =
+                serde_json::from_str(&o.response.as_ref().unwrap().body).unwrap();
+            v["headers"]["authorization"].as_str().unwrap().to_string()
+        };
+        assert!(auth_of(&first).starts_with("Bearer tk-"));
+        assert_eq!(auth_of(&first), auth_of(&second));
+        s.clear_oauth_tokens();
+        let third = s.send_path(&p).await.unwrap();
+        assert_ne!(auth_of(&first), auth_of(&third));
     }
 
     #[tokio::test]

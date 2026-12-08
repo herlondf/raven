@@ -5,7 +5,9 @@ use std::sync::Arc;
 
 use indexmap::IndexMap;
 use raven_core::monitor::MonitorConfig;
-use raven_core::{Body, EnvVar, Environment, Example, Request, Scripts, SendOutcome, Session};
+use raven_core::{
+    Auth, Body, EnvVar, Environment, Example, Request, Scripts, SendOutcome, Session,
+};
 use serde_json::{Value, json};
 
 pub const INSTRUCTIONS: &str = "Raven é um cliente de API desktop. Estas ferramentas controlam o app aberto: \
@@ -43,6 +45,28 @@ fn tool(name: &str, title: &str, description: &str, props: Value, required: &[&s
     })
 }
 
+fn auth_schema() -> Value {
+    json!({
+        "type": "object",
+        "description": "Autenticação. type: inherit (usa a da pasta), none, bearer {token}, basic {username, password}, api_key {key, value, in: header|query}, oauth2 {grant: client_credentials|password, token_url, client_id, client_secret, scope, username, password}. Aceita {{variaveis}}; prefira guardar segredos em variáveis secretas do ambiente.",
+        "properties": {
+            "type": { "type": "string", "enum": ["inherit", "none", "bearer", "basic", "api_key", "oauth2"] },
+            "token": { "type": "string" },
+            "username": { "type": "string" },
+            "password": { "type": "string" },
+            "key": { "type": "string" },
+            "value": { "type": "string" },
+            "in": { "type": "string", "enum": ["header", "query"] },
+            "grant": { "type": "string", "enum": ["client_credentials", "password"] },
+            "token_url": { "type": "string" },
+            "client_id": { "type": "string" },
+            "client_secret": { "type": "string" },
+            "scope": { "type": "string" }
+        },
+        "required": ["type"]
+    })
+}
+
 fn request_schema() -> Value {
     json!({
         "type": "object",
@@ -66,7 +90,8 @@ fn request_schema() -> Value {
                 "type": "object",
                 "description": "JavaScript. API: req, res, env, vars, expect, test, console, pm.*",
                 "properties": { "pre": { "type": "string" }, "post": { "type": "string" } }
-            }
+            },
+            "auth": auth_schema()
         }
     })
 }
@@ -123,6 +148,13 @@ pub fn list() -> Vec<Value> {
             "Altera campos de uma requisição salva e abre na tela. Só os campos enviados mudam; headers é substituído inteiro.",
             json!({ "path": path, "changes": request_schema() }),
             &["path", "changes"],
+        ),
+        tool(
+            "set_folder_auth",
+            "Auth da pasta",
+            "Define a autenticação de uma pasta (\"\" = raiz das collections). Vale para as requisições e subpastas que não definem a própria. auth null tira.",
+            json!({ "folder": s("Caminho da pasta, ex.: loja-api"), "auth": auth_schema() }),
+            &["folder"],
         ),
         tool(
             "delete_item",
@@ -384,9 +416,26 @@ pub async fn call(session: &Arc<Session>, name: &str, args: Value) -> R {
                 }
                 req.scripts = (!sc.is_empty()).then_some(sc);
             }
+            if let Some(v) = changes.get("auth") {
+                req.auth = if v.is_null() {
+                    None
+                } else {
+                    Some(serde_json::from_value::<Auth>(v.clone())?)
+                };
+            }
             s.save_request(path, &req)?;
             s.open_request(path)?;
             Ok(json!({ "path": path, "request": req }))
+        }
+        "set_folder_auth" => {
+            let folder = args.get("folder").and_then(Value::as_str).unwrap_or("");
+            let mut cfg = s.folder_config(folder)?;
+            cfg.auth = match args.get("auth") {
+                None | Some(Value::Null) => None,
+                Some(v) => Some(serde_json::from_value::<Auth>(v.clone())?),
+            };
+            s.save_folder_config(folder, &cfg)?;
+            Ok(json!({ "folder": folder, "auth": cfg.auth }))
         }
         "delete_item" => {
             let path = need(&args, "path")?;

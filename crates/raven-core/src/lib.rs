@@ -1,5 +1,6 @@
 //! Núcleo do Raven: tudo que não depende de tela.
 
+pub mod auth;
 mod error;
 pub mod file;
 pub mod history;
@@ -19,7 +20,7 @@ pub mod workspace;
 mod testutil;
 
 pub use error::Error;
-pub use model::{Body, Example, Part, Request, Scripts};
+pub use model::{ApiKeyIn, Auth, Body, Example, OAuthGrant, Part, Request, Scripts};
 pub use session::{Event, RunReport, SendOutcome, Session, VarInfo, WorkspaceInfo};
 pub use vars::{DYNAMIC as DYNAMIC_VARS, resolve_vars};
 pub use workspace::{EnvVar, Environment, FolderConfig, Node, Workspace, WorkspaceConfig};

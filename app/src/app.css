@@ -343,17 +343,26 @@ kbd {
 
 .tabs {
   display: flex;
+  flex: none;
   gap: 2px;
   border-bottom: 1px solid var(--border);
+  /* Muitas abas num painel estreito: rola de lado, sem barra. */
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.tabs::-webkit-scrollbar {
+  display: none;
 }
 
 .tabs button {
+  flex: none;
   border: 0;
   background: none;
-  padding: 8px 12px;
+  padding: 8px 10px;
   color: var(--muted);
-  border-bottom: 2px solid transparent;
-  margin-bottom: -1px;
+  white-space: nowrap;
 }
 
 .tabs button:hover {
@@ -363,7 +372,13 @@ kbd {
 .tabs button[aria-selected="true"] {
   color: var(--text);
   font-weight: 600;
-  border-bottom-color: var(--accent);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.tabs button:focus-visible {
+  outline: none;
+  background: var(--surface-2);
+  border-radius: var(--radius) var(--radius) 0 0;
 }
 
 .tabs .count {

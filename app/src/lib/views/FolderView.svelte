@@ -4,13 +4,16 @@
   import { store } from "$lib/store.svelte";
   import { api } from "$lib/api";
   import { recordFrom, rowsFrom } from "$lib/format";
-  import type { FolderConfig, Row } from "$lib/types";
+  import AuthEditor from "$lib/components/AuthEditor.svelte";
+  import type { Auth, FolderConfig, Row } from "$lib/types";
 
   let cfg = $state<FolderConfig | null>(null);
   let variables = $state<Row[]>([]);
   let headers = $state<Row[]>([]);
   let pre = $state("");
   let post = $state("");
+  let auth = $state<Auth | null>(null);
+  let inheritedAuth = $state<{ auth: Auth; from: string } | null>(null);
   let saved = $state("");
 
   function build(): FolderConfig {
@@ -18,6 +21,7 @@
     out.variables = recordFrom(variables);
     out.headers = recordFrom(headers);
     out.scripts = pre.trim() || post.trim() ? { pre: pre.trim() ? pre : undefined, post: post.trim() ? post : undefined } : null;
+    out.auth = auth && auth.type !== "inherit" ? JSON.parse(JSON.stringify(auth)) : null;
     return out;
   }
   const dirty = $derived(cfg !== null && JSON.stringify(build()) !== saved);
@@ -30,8 +34,11 @@
       headers = rowsFrom(c.headers);
       pre = c.scripts?.pre ?? "";
       post = c.scripts?.post ?? "";
+      auth = c.auth ? JSON.parse(JSON.stringify(c.auth)) : null;
       saved = JSON.stringify(build());
     }, (e) => store.toast("error", String(e)));
+    // A pasta "a/b" herda de "a" (e da raiz): mesma regra de uma requisição em "a/".
+    api.inheritedAuth(path).then((a) => (inheritedAuth = a), () => (inheritedAuth = null));
   });
 
   async function save() {
@@ -53,6 +60,8 @@
     <p class="hint">Tudo aqui vale para as requisições desta pasta e das subpastas. A requisição pode sobrescrever.</p>
     <h3>Variáveis</h3>
     <KeyValueEditor bind:rows={variables} testid="folder-var" />
+    <h3>Autenticação</h3>
+    <div data-sensitive><AuthEditor bind:auth inherited={inheritedAuth} scope="folder" /></div>
     <h3>Headers</h3>
     <KeyValueEditor bind:rows={headers} testid="folder-header" />
     <h3>Script antes de cada requisição</h3>

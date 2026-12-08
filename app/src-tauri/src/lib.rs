@@ -341,6 +341,18 @@ async fn send_request(
     r
 }
 
+/// Auth que a requisição herdaria das pastas: `{ auth, from }` ou null.
+#[tauri::command]
+fn inherited_auth(state: State<'_, AppState>, path: String) -> CmdResult<Option<serde_json::Value>> {
+    let a = state.session.inherited_auth(&path).map_err(err)?;
+    Ok(a.map(|(auth, from)| serde_json::json!({ "auth": auth, "from": from })))
+}
+
+#[tauri::command]
+fn clear_oauth_tokens(state: State<'_, AppState>) {
+    state.session.clear_oauth_tokens();
+}
+
 /// Grava a resposta num arquivo escolhido pela pessoa: texto, ou os bytes
 /// originais (base64) quando o corpo não é texto.
 #[tauri::command]
@@ -614,6 +626,8 @@ pub fn run() {
             restore_item,
             cancel_request,
             save_file,
+            inherited_auth,
+            clear_oauth_tokens,
             variables,
             move_item,
             duplicate_item,
