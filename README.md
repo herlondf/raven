@@ -34,8 +34,11 @@ Proposta completa: [PROPOSTA.md](./PROPOSTA.md).
   status, tempo, headers diferentes e o diff do corpo (JSON sem contar a ordem das chaves).
 - **Importar e exportar**: Postman, OpenAPI 3 e Swagger 2 (com corpo e respostas de exemplo tirados
   do schema), Insomnia (v4 e v5), collections do Bruno e HAR do navegador. Exporta OpenAPI 3.
-- **Rede e cookies**: proxy, CA própria, timeout e TLS por workspace; timeout, redirecionamento e
-  TLS por requisição. Os cookies que os servidores mandam voltam sozinhos, e dá para ver e apagar.
+- **Autenticação**: Bearer, Basic, API key e OAuth 2 (client credentials, password e authorization
+  code com PKCE: abre o login no navegador, recebe o código em `127.0.0.1` e renova com o refresh
+  token). A auth da pasta vale para as requisições dentro dela.
+- **Rede e cookies**: proxy, CA própria, certificado de cliente (mTLS) por host, timeout e TLS por
+  workspace; timeout, redirecionamento e TLS por requisição. Os cookies que os servidores mandam voltam sozinhos, e dá para ver e apagar.
 - **Importar do Postman**: collections v2.x e ambientes. Auth vira header; respostas salvas viram exemplos;
   o que não tem equivalente vira aviso.
 - **Mock server**: responde com os exemplos salvos. `{{base_url}}/users/:id` vira a rota `/users/*`.
@@ -220,9 +223,10 @@ Prioridade das variáveis: workspace < pasta < ambiente < `vars.set` dos scripts
 - Playwright via CDP só funciona no Windows (WebView2). No Linux e no macOS o Tauri usa WebKit.
   Testado aqui só no Linux, com `cage` + `wtype` em vez do Playwright.
 - Scripts não têm `pm.sendRequest`, `pm.cookies`, `CryptoJS` nem `require`. A importação avisa quando aparecem.
-- Auth OAuth 2, Digest e AWS do Postman não são convertidas (vira aviso).
+- Auth Digest, AWS e NTLM do Postman não são convertidas (vira aviso); OAuth 2 implicit também não.
+- Certificado de cliente só em PEM com chave sem senha (PKCS#12 não).
 - Webhook de serviço externo precisa de túnel (`cloudflared`, `ngrok`).
-- gRPC e GraphQL nativo ficaram fora (corpo GraphQL do Postman vira JSON).
+- gRPC ficou de fora.
 
 ## Créditos
 

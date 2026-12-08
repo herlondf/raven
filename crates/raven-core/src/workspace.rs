@@ -58,6 +58,40 @@ pub struct NetworkConfig {
     /// Guarda os cookies que os servidores mandam e devolve nas próximas.
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub cookies: bool,
+    /// Certificados de cliente (mTLS), por host.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub certificates: Vec<ClientCert>,
+}
+
+/// Certificado de cliente para um host. Caminhos relativos ao workspace.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ClientCert {
+    /// `api.exemplo.com`, `api.exemplo.com:8443` ou `*.exemplo.com`.
+    pub host: String,
+    /// Certificado em PEM (pode ter a chave junto).
+    pub cert: String,
+    /// Chave privada em PEM, se não estiver no arquivo do certificado.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub key: String,
+}
+
+impl ClientCert {
+    /// O host da URL (com ou sem porta) bate com o deste certificado.
+    pub fn matches(&self, host: &str, port: Option<u16>) -> bool {
+        let want = self.host.trim().to_ascii_lowercase();
+        let host = host.to_ascii_lowercase();
+        let (wh, wp) = match want.rsplit_once(':') {
+            Some((h, p)) if p.chars().all(|c| c.is_ascii_digit()) => {
+                (h.to_string(), p.parse::<u16>().ok())
+            }
+            _ => (want.clone(), None),
+        };
+        let host_ok = match wh.strip_prefix("*.") {
+            Some(base) => host.ends_with(&format!(".{base}")),
+            None => wh == host,
+        };
+        host_ok && (wp.is_none() || wp == port)
+    }
 }
 
 fn yes() -> bool {
@@ -81,6 +115,7 @@ impl Default for NetworkConfig {
             ca_cert: String::new(),
             timeout_ms: default_timeout(),
             cookies: true,
+            certificates: Vec::new(),
         }
     }
 }

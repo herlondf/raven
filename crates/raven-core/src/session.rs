@@ -28,6 +28,10 @@ pub enum Event {
     },
     WorkspaceClosed,
     TreeChanged,
+    /// OAuth 2 (authorization code): abriu o login no navegador.
+    OauthLogin {
+        url: String,
+    },
     /// Commit feito (pela tela ou pela IA): a tela relê o status do git.
     GitChanged,
     /// Cookies apagados pela tela ou pela IA (os que chegam vêm junto com RequestSent).
@@ -264,7 +268,7 @@ impl Session {
                 }
             }
             Some(a) => {
-                let client = self.client_for(&req.options)?;
+                let client = self.client_for(&req.options, &resolve_vars(&req.url, &vars))?;
                 crate::auth::apply(&client, &self.oauth, &a, &mut req, &vars).await?
             }
             None => {}
@@ -327,7 +331,7 @@ impl Session {
             .map(String::from)
             .unwrap_or_else(|| self.streams.scratch_id());
         let req = self.resolved(path, req, true).await?;
-        let client = self.client_for(&req.options)?;
+        let client = self.client_for(&req.options, &req.url)?;
         Ok(self
             .streams
             .open(id, kind, &req, client, self.stream_emitter()))
@@ -383,6 +387,11 @@ impl Session {
         Ok(self.workspace()?.inherited(request_path)?.auth)
     }
 
+    /// Troca quem abre o login do OAuth 2 (testes simulam o navegador).
+    pub fn set_url_opener(&self, f: crate::auth::Opener) {
+        self.oauth.set_opener(f);
+    }
+
     /// Esquece os tokens OAuth 2 guardados (o próximo envio pede outro).
     pub fn clear_oauth_tokens(&self) {
         self.oauth.clear();
@@ -391,7 +400,7 @@ impl Session {
     pub fn new() -> Arc<Self> {
         // wss:// (tungstenite) e https (reqwest) usam o mesmo rustls.
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-        Arc::new(Self {
+        let s = Arc::new(Self {
             clients: Mutex::default(),
             last_run: Mutex::default(),
             cookies: Arc::default(),
@@ -401,7 +410,19 @@ impl Session {
             servers: Mutex::default(),
             history: Mutex::default(),
             oauth: crate::auth::TokenCache::default(),
-        })
+        });
+        // Login do OAuth 2: avisa a tela (mostra o link) e abre o navegador.
+        let listeners = s.listeners.clone();
+        s.oauth.set_opener(Arc::new(move |url: &str| {
+            let event = Event::OauthLogin {
+                url: url.to_string(),
+            };
+            for l in listeners.read().unwrap().iter() {
+                l(&event);
+            }
+            crate::auth::open_in_browser(url);
+        }));
+        s
     }
 
     pub fn subscribe(&self, listener: Listener) {
@@ -415,7 +436,12 @@ impl Session {
     }
 
     /// Cliente HTTP para os ajustes da requisição e da rede do workspace.
-    fn client_for(&self, opts: &crate::RequestOptions) -> Result<reqwest::Client, Error> {
+    /// Cliente HTTP para estes ajustes (e o certificado de cliente do host da URL).
+    fn client_for(
+        &self,
+        opts: &crate::RequestOptions,
+        url: &str,
+    ) -> Result<reqwest::Client, Error> {
         let ws = self.workspace().ok();
         let net = ws
             .as_ref()
@@ -429,9 +455,20 @@ impl Session {
             (Some(w), p) => Some(w.root.join(p)),
             (None, p) => Some(PathBuf::from(p)),
         };
+        let rel = |p: &str| match &ws {
+            Some(w) => w.root.join(p),
+            None => PathBuf::from(p),
+        };
+        let identity = url::Url::parse(url).ok().and_then(|u| {
+            let host = u.host_str()?.to_string();
+            net.certificates
+                .iter()
+                .find(|c| c.matches(&host, u.port_or_known_default()))
+                .cloned()
+        });
         let key = format!(
-            "{follow}|{verify}|{timeout}|{}|{:?}|{}",
-            net.proxy, ca, net.cookies
+            "{follow}|{verify}|{timeout}|{}|{:?}|{}|{:?}",
+            net.proxy, ca, net.cookies, identity
         );
         if let Some(c) = self.clients.lock().unwrap().get(&key) {
             return Ok(c.clone());
@@ -459,6 +496,24 @@ impl Session {
                 Error::Other(format!("certificado inválido em {}: {e}", path.display()))
             })?;
             b = b.add_root_certificate(cert);
+        }
+        if let Some(c) = &identity {
+            let read = |p: &str| {
+                let path = rel(p.trim());
+                std::fs::read(&path).map_err(|e| Error::Io { path, source: e })
+            };
+            let mut pem = read(&c.cert)?;
+            if !c.key.trim().is_empty() {
+                pem.push(b'\n');
+                pem.extend(read(&c.key)?);
+            }
+            let id = reqwest::Identity::from_pem(&pem).map_err(|e| {
+                Error::Other(format!(
+                    "certificado de cliente de {} inválido (PEM com certificado e chave): {e}",
+                    c.host
+                ))
+            })?;
+            b = b.identity(id);
         }
         if net.cookies {
             b = b.cookie_provider(self.cookies.clone());
@@ -1065,7 +1120,7 @@ impl Session {
             Some(a) if *a != crate::Auth::Inherit => Some(a.clone()),
             _ => inherited.auth.as_ref().map(|(a, _)| a.clone()),
         };
-        let client = match self.client_for(&req.options) {
+        let client = match self.client_for(&req.options, &resolve_vars(&req.url, &all_vars)) {
             Ok(c) => c,
             Err(e) => {
                 self.commit_changes(ws.as_ref(), env_name.as_deref(), &env_changes, &var_changes)?;
@@ -1647,6 +1702,8 @@ mod tests {
             scope: "ler".into(),
             username: String::new(),
             password: String::new(),
+            auth_url: String::new(),
+            redirect_uri: String::new(),
         };
         let p = s.create_request(&api, &get("oauth", Some(oauth))).unwrap();
         let first = s.send_path(&p).await.unwrap();
@@ -1903,6 +1960,105 @@ mod tests {
         assert_eq!(ins[0].data, "Bearer abc");
         assert_eq!(ins[1].data, "dois");
         assert!(s.stream_send(&info.id, "x").is_err(), "SSE não manda");
+    }
+
+    #[tokio::test]
+    async fn certificado_de_cliente_mtls() {
+        use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
+        use rustls_pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio_rustls::rustls;
+
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+        let ca_key = KeyPair::generate().unwrap();
+        let mut ca_params = CertificateParams::new(Vec::<String>::new()).unwrap();
+        ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        let ca = ca_params.self_signed(&ca_key).unwrap();
+        let issuer = Issuer::new(ca_params, ca_key);
+        let srv_key = KeyPair::generate().unwrap();
+        let srv = CertificateParams::new(vec!["localhost".to_string()])
+            .unwrap()
+            .signed_by(&srv_key, &issuer)
+            .unwrap();
+        let cli_key = KeyPair::generate().unwrap();
+        let cli = CertificateParams::new(vec!["cliente".to_string()])
+            .unwrap()
+            .signed_by(&cli_key, &issuer)
+            .unwrap();
+
+        // Servidor que exige certificado de cliente assinado pela CA.
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add(ca.der().clone()).unwrap();
+        let verifier = rustls::server::WebPkiClientVerifier::builder(Arc::new(roots))
+            .build()
+            .unwrap();
+        let config = rustls::ServerConfig::builder()
+            .with_client_cert_verifier(verifier)
+            .with_single_cert(
+                vec![CertificateDer::from(srv.der().to_vec())],
+                PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(srv_key.serialize_der())),
+            )
+            .unwrap();
+        let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            loop {
+                let (tcp, _) = listener.accept().await.unwrap();
+                let acceptor = acceptor.clone();
+                tokio::spawn(async move {
+                    let Ok(mut tls) = acceptor.accept(tcp).await else {
+                        return;
+                    };
+                    let mut buf = [0u8; 4096];
+                    let _ = tls.read(&mut buf).await;
+                    let _ = tls
+                        .write_all(
+                            b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+                        )
+                        .await;
+                    let _ = tls.shutdown().await;
+                });
+            }
+        });
+
+        let (s, _) = session_with_ws();
+        let root = s.info().unwrap().root;
+        std::fs::create_dir_all(root.join("certs")).unwrap();
+        std::fs::write(root.join("certs/ca.pem"), ca.pem()).unwrap();
+        std::fs::write(root.join("certs/cliente.pem"), cli.pem()).unwrap();
+        std::fs::write(root.join("certs/cliente.key"), cli_key.serialize_pem()).unwrap();
+        let req = Request {
+            url: format!("https://localhost:{port}/"),
+            ..Default::default()
+        };
+        let mut net = crate::workspace::NetworkConfig {
+            ca_cert: "certs/ca.pem".into(),
+            ..Default::default()
+        };
+        s.set_network(net.clone()).unwrap();
+        let sem = s.execute(None, req.clone(), None, &HashMap::new()).await;
+        assert!(sem.response.is_none(), "sem certificado o servidor recusa");
+
+        net.certificates.push(crate::ClientCert {
+            host: "*.nada.com".into(),
+            cert: "certs/cliente.pem".into(),
+            key: "certs/cliente.key".into(),
+        });
+        net.certificates.push(crate::ClientCert {
+            host: format!("localhost:{port}"),
+            cert: "certs/cliente.pem".into(),
+            key: "certs/cliente.key".into(),
+        });
+        s.set_network(net).unwrap();
+        let com = s.execute(None, req, None, &HashMap::new()).await;
+        assert_eq!(com.response.map(|r| r.status), Some(200), "{:?}", com.error);
+
+        let c = crate::ClientCert {
+            host: "*.exemplo.com".into(),
+            ..Default::default()
+        };
+        assert!(c.matches("api.exemplo.com", Some(443)) && !c.matches("exemplo.com", None));
     }
 
     #[tokio::test]

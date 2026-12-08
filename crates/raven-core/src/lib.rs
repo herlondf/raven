@@ -41,4 +41,6 @@ pub use session::{
     Event, RunItem, RunOptions, RunReport, SendOutcome, Session, VarInfo, WorkspaceInfo,
 };
 pub use vars::{DYNAMIC as DYNAMIC_VARS, resolve_vars};
-pub use workspace::{EnvVar, Environment, FolderConfig, Node, Workspace, WorkspaceConfig};
+pub use workspace::{
+    ClientCert, EnvVar, Environment, FolderConfig, Node, Workspace, WorkspaceConfig,
+};

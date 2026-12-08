@@ -460,6 +460,10 @@ class Store {
       case "cookies_changed":
         this.cookieVersion++;
         break;
+      case "oauth_login":
+        this.toast("info", "Abri o login no navegador. Se não abriu, o link foi copiado.");
+        navigator.clipboard.writeText(e.url).catch(() => {});
+        break;
       case "git_changed":
         this.refreshGit();
         break;

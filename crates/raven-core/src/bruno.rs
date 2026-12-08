@@ -94,10 +94,10 @@ fn auth_of(bs: &[Block], mode: &str) -> Option<Auth> {
         }
         "oauth2" => {
             let m = p("auth:oauth2");
-            let grant = if g(&m, "grant_type") == "password" {
-                crate::OAuthGrant::Password
-            } else {
-                crate::OAuthGrant::ClientCredentials
+            let grant = match g(&m, "grant_type").as_str() {
+                "password" => crate::OAuthGrant::Password,
+                "authorization_code" => crate::OAuthGrant::AuthorizationCode,
+                _ => crate::OAuthGrant::ClientCredentials,
             };
             Some(Auth::Oauth2 {
                 grant,
@@ -107,6 +107,8 @@ fn auth_of(bs: &[Block], mode: &str) -> Option<Auth> {
                 scope: g(&m, "scope"),
                 username: g(&m, "username"),
                 password: g(&m, "password"),
+                auth_url: g(&m, "authorization_url"),
+                redirect_uri: g(&m, "callback_url"),
             })
         }
         "none" => Some(Auth::None),

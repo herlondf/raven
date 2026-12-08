@@ -7,7 +7,7 @@ edition = "2024"
 getrandom = "0.3"
 indexmap = { version = "2", features = ["serde"] }
 reqwest = { version = "0.13", features = ["multipart", "form", "cookies"] }
-tokio = { version = "1", features = ["fs", "net", "time", "sync", "rt", "macros"] }
+tokio = { version = "1", features = ["fs", "net", "time", "sync", "rt", "macros", "io-util"] }
 url = "2"
 rquickjs = "0.15"
 serde_json = { version = "1", features = ["preserve_order"] }
@@ -20,6 +20,10 @@ tokio-tungstenite = { version = "0.30", features = ["rustls-tls-native-roots"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs"] }
 pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
+sha2 = "0.11.3"
 
 [dev-dependencies]
+rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs", "pem"] }
+rustls-pki-types = "1.16.0"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util"] }
+tokio-rustls = "0.26"

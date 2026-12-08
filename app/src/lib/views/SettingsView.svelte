@@ -1,6 +1,6 @@
 <script lang="ts">
   import { store } from "$lib/store.svelte";
-  import { api, pickFolder, pickImport } from "$lib/api";
+  import { pickAnyFile, api, pickFolder, pickImport } from "$lib/api";
   import type { Cookie, ImportReport, NetworkConfig } from "$lib/types";
   import Icon from "$lib/components/Icon.svelte";
   import { ui, type ThemeChoice } from "$lib/ui.svelte";
@@ -27,7 +27,7 @@
     if (!store.workspace) return;
     // O núcleo omite o que é padrão; completa aqui.
     const r: Partial<NetworkConfig> | null = await api.networkConfig().catch(() => null);
-    net = r && { proxy: "", verify_tls: true, ca_cert: "", timeout_ms: 60000, cookies: true, ...r };
+    net = r && { proxy: "", verify_tls: true, ca_cert: "", timeout_ms: 60000, cookies: true, certificates: [], ...r };
     netSaved = JSON.stringify(net);
   }
   async function loadCookies() {
@@ -42,6 +42,15 @@
     void store.cookieVersion;
     loadCookies();
   });
+
+  /** Escolhe um arquivo; dentro do workspace vira caminho relativo. */
+  async function pickPem(title: string): Promise<string | null> {
+    const f = await pickAnyFile(title);
+    if (!f) return null;
+    const root = store.workspace?.root ?? "";
+    const sep = root.includes("\\") && !root.includes("/") ? "\\" : "/";
+    return root && f.startsWith(root + sep) ? f.slice(root.length + 1).replaceAll("\\", "/") : f;
+  }
 
   async function saveNet() {
     if (!net) return;
@@ -146,6 +155,27 @@
           <span class="label">Cookies</span>
           <label class="check"><input type="checkbox" bind:checked={net.cookies} data-testid="net-cookies" /> Guardar os cookies que os servidores mandam e devolver nas próximas</label>
         </div>
+        <h4 class="sub">Certificados de cliente (mTLS)</h4>
+        {#if net.certificates?.length}
+          <div class="certs" data-testid="net-certs" data-sensitive>
+            {#each net.certificates as c, i (i)}
+              <div class="cert">
+                <input class="field mono" bind:value={c.host} placeholder="api.exemplo.com ou *.exemplo.com:8443" spellcheck="false" aria-label="Host" />
+                <div class="file">
+                  <input class="field mono" bind:value={c.cert} placeholder="certs/cliente.pem" spellcheck="false" aria-label="Certificado (PEM)" />
+                  <button class="icon" title="Escolher certificado" onclick={async () => { const p = await pickPem("Certificado do cliente (PEM)"); if (p && net?.certificates) net.certificates[i].cert = p; }}><Icon name="folder-open" size={14} /></button>
+                </div>
+                <div class="file">
+                  <input class="field mono" bind:value={c.key} placeholder="chave (se não estiver no PEM)" spellcheck="false" aria-label="Chave (PEM)" />
+                  <button class="icon" title="Escolher chave" onclick={async () => { const p = await pickPem("Chave privada (PEM)"); if (p && net?.certificates) net.certificates[i].key = p; }}><Icon name="folder-open" size={14} /></button>
+                </div>
+                <button class="icon" title="Tirar" onclick={() => net?.certificates?.splice(i, 1)}><Icon name="x" size={14} /></button>
+              </div>
+            {/each}
+          </div>
+        {/if}
+        <button class="btn ghost" onclick={() => (net!.certificates ??= []).push({ host: "", cert: "", key: "" })} data-testid="net-cert-add"><Icon name="plus" size={14} />Certificado</button>
+        <p class="hint">O certificado vai nas requisições para o host indicado. PEM; chave sem senha. Caminhos relativos ao workspace (não vão para o git se ficarem fora dele).</p>
         <div class="actions"><button class="btn primary" disabled={!netDirty} onclick={saveNet} data-testid="net-save">Salvar rede</button></div>
       </section>
 
@@ -268,6 +298,38 @@
 </div>
 
 <style>
+  .sub {
+    margin: 16px 0 8px;
+    font-size: 12px;
+    color: var(--muted);
+    font-weight: 600;
+  }
+
+  .certs {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+
+  .cert {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1.2fr) 28px;
+    gap: 6px;
+    align-items: center;
+  }
+
+  .file {
+    display: flex;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .file input {
+    flex: 1;
+    min-width: 0;
+  }
+
   .body {
     overflow: auto;
     padding: 0 16px 24px;

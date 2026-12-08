@@ -492,6 +492,9 @@ fn convert_auth(auth: &Value, trail: &str, rep: &mut ImportReport) -> Option<Aut
             let grant = match param("grant_type").as_str() {
                 "" | "client_credentials" => OAuthGrant::ClientCredentials,
                 "password_credentials" | "password" => OAuthGrant::Password,
+                "authorization_code" | "authorization_code_with_pkce" => {
+                    OAuthGrant::AuthorizationCode
+                }
                 other => {
                     rep.warnings.push(format!(
                         "{trail}: auth oauth2 com grant {other} ainda não é suportada; use client credentials ou password"
@@ -514,6 +517,8 @@ fn convert_auth(auth: &Value, trail: &str, rep: &mut ImportReport) -> Option<Aut
                 scope: param("scope"),
                 username: param("username"),
                 password: param("password"),
+                auth_url: param("authUrl"),
+                redirect_uri: param("redirect_uri"),
             })
         }
         other => {

@@ -425,10 +425,10 @@ fn insomnia_auth(a: &Value) -> Option<Auth> {
             },
         }),
         "oauth2" => Some(Auth::Oauth2 {
-            grant: if s(a, "grantType") == "password" {
-                crate::OAuthGrant::Password
-            } else {
-                crate::OAuthGrant::ClientCredentials
+            grant: match s(a, "grantType") {
+                "password" => crate::OAuthGrant::Password,
+                "authorization_code" => crate::OAuthGrant::AuthorizationCode,
+                _ => crate::OAuthGrant::ClientCredentials,
             },
             token_url: v("accessTokenUrl"),
             client_id: v("clientId"),
@@ -436,6 +436,8 @@ fn insomnia_auth(a: &Value) -> Option<Auth> {
             scope: v("scope"),
             username: v("username"),
             password: v("password"),
+            auth_url: v("authorizationUrl"),
+            redirect_uri: v("redirectUrl"),
         }),
         "none" => Some(Auth::None),
         _ => None,

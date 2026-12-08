@@ -39,13 +39,15 @@ export type Auth =
   | { type: "api_key"; key: string; value: string; in?: "header" | "query" }
   | {
       type: "oauth2";
-      grant?: "client_credentials" | "password";
+      grant?: "client_credentials" | "password" | "authorization_code";
       token_url: string;
       client_id: string;
       client_secret?: string;
       scope?: string;
       username?: string;
       password?: string;
+      auth_url?: string;
+      redirect_uri?: string;
     };
 
 export type AuthType = Auth["type"];
@@ -62,6 +64,13 @@ export interface NetworkConfig {
   ca_cert: string;
   timeout_ms: number;
   cookies: boolean;
+  certificates?: ClientCert[];
+}
+
+export interface ClientCert {
+  host: string;
+  cert: string;
+  key?: string;
 }
 
 export interface Cookie {
@@ -363,6 +372,7 @@ export type RavenEvent =
   | { type: "workspace_closed" }
   | { type: "tree_changed" }
   | { type: "git_changed" }
+  | { type: "oauth_login"; url: string }
   | { type: "cookies_changed" }
   | { type: "stream_message"; id: string; message: StreamMessage }
   | { type: "stream_state"; info: StreamInfo }

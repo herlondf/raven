@@ -110,8 +110,19 @@
       <div class="segmented" role="radiogroup" aria-label="Tipo de grant">
         <button role="radio" aria-checked={(auth.grant ?? "client_credentials") === "client_credentials"} onclick={() => { if (auth?.type === "oauth2") auth.grant = "client_credentials"; onchange?.(); }}>Client credentials</button>
         <button role="radio" aria-checked={auth.grant === "password"} onclick={() => { if (auth?.type === "oauth2") auth.grant = "password"; onchange?.(); }}>Password</button>
+        <button role="radio" aria-checked={auth.grant === "authorization_code"} onclick={() => { if (auth?.type === "oauth2") auth.grant = "authorization_code"; onchange?.(); }} data-testid="auth-grant-code">Authorization code</button>
       </div>
     </div>
+    {#if auth.grant === "authorization_code"}
+      <div class="row">
+        <label class="lbl" for="auth-au">URL de login</label>
+        <VarInput bind:value={() => auth?.type === "oauth2" ? (auth.auth_url ?? "") : "", (v) => { if (auth?.type === "oauth2") auth.auth_url = v; }} placeholder="https://login.exemplo.com/authorize" oninput={onchange} testid="auth-auth-url" />
+      </div>
+      <div class="row">
+        <label class="lbl" for="auth-ru">Redirect URI</label>
+        <VarInput bind:value={() => auth?.type === "oauth2" ? (auth.redirect_uri ?? "") : "", (v) => { if (auth?.type === "oauth2") auth.redirect_uri = v; }} placeholder="http://127.0.0.1:7779/callback" oninput={onchange} testid="auth-redirect" />
+      </div>
+    {/if}
     <div class="row">
       <label class="lbl" for="auth-url">URL do token</label>
       <VarInput bind:value={auth.token_url} placeholder={"{{base_url}}/oauth/token"} oninput={onchange} testid="auth-token-url" />
@@ -141,8 +152,14 @@
     <div class="row">
       <span class="lbl"></span>
       <div class="oauth-foot">
-        <span class="hint">O token é pedido no envio e reaproveitado até expirar.</span>
-        <button class="btn ghost" onclick={newToken} data-testid="auth-new-token"><Icon name="arrow-clockwise" size={14} />Pedir outro token</button>
+        <span class="hint">
+          {#if auth.grant === "authorization_code"}
+            No envio abre o login no navegador (com PKCE); o Raven recebe o código no redirect, que precisa estar cadastrado no provedor. Renova sozinho com o refresh token.
+          {:else}
+            O token é pedido no envio e reaproveitado até expirar.
+          {/if}
+        </span>
+        <button class="btn ghost" onclick={newToken} data-testid="auth-new-token"><Icon name="refresh" size={14} />Pedir outro token</button>
       </div>
     </div>
   {/if}

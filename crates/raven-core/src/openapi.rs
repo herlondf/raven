@@ -192,19 +192,18 @@ fn security_auth(root: &Value, scheme_name: &str, warnings: &mut Vec<String>) ->
                 (crate::OAuthGrant::ClientCredentials, f)
             } else if let Some(f) = flows.get("password") {
                 (crate::OAuthGrant::Password, f)
-            } else if s(sc, "flow") == "application" || s(sc, "flow") == "password" {
+            } else if let Some(f) = flows.get("authorizationCode") {
+                (crate::OAuthGrant::AuthorizationCode, f)
+            } else if matches!(s(sc, "flow"), "application" | "password" | "accessCode") {
                 // Swagger 2
-                let g = if s(sc, "flow") == "password" {
-                    crate::OAuthGrant::Password
-                } else {
-                    crate::OAuthGrant::ClientCredentials
+                let g = match s(sc, "flow") {
+                    "password" => crate::OAuthGrant::Password,
+                    "accessCode" => crate::OAuthGrant::AuthorizationCode,
+                    _ => crate::OAuthGrant::ClientCredentials,
                 };
                 (g, sc)
             } else {
-                warnings.push(
-                    "OAuth 2 com authorization code ainda não é suportado; a auth ficou de fora"
-                        .into(),
-                );
+                warnings.push("OAuth 2 implicit não é suportado; a auth ficou de fora".into());
                 return None;
             };
             Auth::Oauth2 {
@@ -215,6 +214,8 @@ fn security_auth(root: &Value, scheme_name: &str, warnings: &mut Vec<String>) ->
                 scope: String::new(),
                 username: String::new(),
                 password: String::new(),
+                auth_url: s(flow, "authorizationUrl").into(),
+                redirect_uri: String::new(),
             }
         }
         (t, _) => {
@@ -802,11 +803,25 @@ pub fn export(title: &str, server: &str, reqs: &[(String, Request)]) -> (String,
                 );
                 op["security"] = json!([{ "apiKey": [] }]);
             }
-            Some(Auth::Oauth2 { token_url, .. }) => {
-                security_schemes.insert(
-                    "oauth2".into(),
-                    json!({ "type": "oauth2", "flows": { "clientCredentials": { "tokenUrl": token_url, "scopes": {} } } }),
-                );
+            Some(Auth::Oauth2 {
+                grant,
+                token_url,
+                auth_url,
+                ..
+            }) => {
+                let flows = match grant {
+                    crate::OAuthGrant::ClientCredentials => {
+                        json!({ "clientCredentials": { "tokenUrl": token_url, "scopes": {} } })
+                    }
+                    crate::OAuthGrant::Password => {
+                        json!({ "password": { "tokenUrl": token_url, "scopes": {} } })
+                    }
+                    crate::OAuthGrant::AuthorizationCode => json!({ "authorizationCode": {
+                        "authorizationUrl": auth_url, "tokenUrl": token_url, "scopes": {}
+                    } }),
+                };
+                security_schemes
+                    .insert("oauth2".into(), json!({ "type": "oauth2", "flows": flows }));
                 op["security"] = json!([{ "oauth2": [] }]);
             }
             _ => {}

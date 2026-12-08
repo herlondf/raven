@@ -96,6 +96,13 @@ pub enum Auth {
         username: String,
         #[serde(default, skip_serializing_if = "String::is_empty")]
         password: String,
+        /// Só no grant `authorization_code`: página de login do provedor.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        auth_url: String,
+        /// Para onde o provedor manda o código: `http://127.0.0.1:<porta>/<caminho>`
+        /// ou `localhost`. Vazio: `http://127.0.0.1:7779/callback`.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        redirect_uri: String,
     },
 }
 
@@ -119,6 +126,8 @@ pub enum OAuthGrant {
     #[default]
     ClientCredentials,
     Password,
+    /// Login no navegador, com PKCE (S256).
+    AuthorizationCode,
 }
 
 /// Corpo da requisição. Só um dos campos deve estar preenchido.

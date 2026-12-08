@@ -48,7 +48,7 @@ fn tool(name: &str, title: &str, description: &str, props: Value, required: &[&s
 fn auth_schema() -> Value {
     json!({
         "type": "object",
-        "description": "Autenticação. type: inherit (usa a da pasta), none, bearer {token}, basic {username, password}, api_key {key, value, in: header|query}, oauth2 {grant: client_credentials|password, token_url, client_id, client_secret, scope, username, password}. Aceita {{variaveis}}; prefira guardar segredos em variáveis secretas do ambiente.",
+        "description": "Autenticação. type: inherit (usa a da pasta), none, bearer {token}, basic {username, password}, api_key {key, value, in: header|query}, oauth2 {grant: client_credentials|password|authorization_code, token_url, client_id, client_secret, scope, username, password, auth_url, redirect_uri}. authorization_code abre o login no navegador de quem usa o app (PKCE) e recebe o código em redirect_uri (padrão http://127.0.0.1:7779/callback; precisa ser 127.0.0.1/localhost); o token é renovado com refresh token. Aceita {{variaveis}}; prefira guardar segredos em variáveis secretas do ambiente.",
         "properties": {
             "type": { "type": "string", "enum": ["inherit", "none", "bearer", "basic", "api_key", "oauth2"] },
             "token": { "type": "string" },
@@ -57,7 +57,9 @@ fn auth_schema() -> Value {
             "key": { "type": "string" },
             "value": { "type": "string" },
             "in": { "type": "string", "enum": ["header", "query"] },
-            "grant": { "type": "string", "enum": ["client_credentials", "password"] },
+            "grant": { "type": "string", "enum": ["client_credentials", "password", "authorization_code"] },
+            "auth_url": { "type": "string" },
+            "redirect_uri": { "type": "string" },
             "token_url": { "type": "string" },
             "client_id": { "type": "string" },
             "client_secret": { "type": "string" },
