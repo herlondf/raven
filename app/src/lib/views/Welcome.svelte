@@ -22,7 +22,7 @@
 
 <div class="welcome" data-testid="welcome">
   <div class="box">
-    <h1>Raven</h1>
+    <h1><img src="/favicon.svg" alt="" class="logo" />Raven</h1>
     <p class="tag">Cliente de API. Sem conta, sem nuvem, sem propaganda. Suas collections são arquivos.</p>
     <div class="actions">
       <button class="btn primary" onclick={open} data-testid="welcome-open">Abrir workspace</button>
@@ -56,6 +56,17 @@
 
   .box {
     width: min(560px, 100%);
+  }
+
+  h1 {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .logo {
+    width: 44px;
+    height: 44px;
   }
 
   h1 {
