@@ -1,4 +1,5 @@
 <script lang="ts">
+  import EmptyState from "$lib/components/EmptyState.svelte";
   import { store } from "$lib/store.svelte";
   import { api } from "$lib/api";
   import { formatClock, methodColor, statusClass } from "$lib/format";
@@ -45,7 +46,9 @@
         </tbody>
       </table>
     {:else}
-      <p class="empty">Nenhuma requisição com exemplo. Envie uma requisição e use “Salvar como exemplo”.</p>
+      <EmptyState compact icon="mock" title="Nenhuma rota ainda">
+        Envie uma requisição e use “Salvar como exemplo” na resposta: o mock passa a responder com ela.
+      </EmptyState>
     {/if}
     <h3>Chamadas recebidas</h3>
     {#if store.mockHits.length}
@@ -63,7 +66,9 @@
         </tbody>
       </table>
     {:else}
-      <p class="empty">Nada ainda.</p>
+      <EmptyState compact icon="clock" title="Nenhuma chamada recebida">
+        Aponte <code>{"{{base_url}}"}</code> para o endereço do mock e envie.
+      </EmptyState>
     {/if}
   </div>
 </div>

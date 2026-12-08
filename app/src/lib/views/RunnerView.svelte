@@ -1,4 +1,5 @@
 <script lang="ts">
+  import EmptyState from "$lib/components/EmptyState.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import { store } from "$lib/store.svelte";
   import { formatTime, methodColor, statusClass } from "$lib/format";
@@ -80,10 +81,10 @@
         {/each}
       </ul>
     {:else}
-      <p class="empty">
+      <EmptyState icon="runner" title="Rode uma pasta inteira de uma vez">
         Roda as requisições em ordem, com scripts e testes, e mostra o relatório. Escolha uma pasta e clique em Rodar.
         No terminal: <code>raven-cli run {target || ""}</code>.
-      </p>
+      </EmptyState>
     {/if}
   </div>
 </div>

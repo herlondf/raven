@@ -1,4 +1,5 @@
 <script lang="ts">
+  import EmptyState from "$lib/components/EmptyState.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import { store } from "$lib/store.svelte";
   import { api } from "$lib/api";
@@ -55,8 +56,14 @@
           {#each shown as h (h.id)}
             <tr class="clickable" onclick={() => reopen(h)} data-testid="history-item-{h.id}">
               <td class="muted nowrap">{formatDateTime(h.ts)}</td>
-              <td class="method" style:color={methodColor(h.method)}>{h.method}</td>
-              <td class="mono url" data-sensitive>{h.url}</td>
+              <td class="method" style:color={methodColor(h.method)}>{h.method || "—"}</td>
+              <td class="req" data-sensitive>
+                <div class="req-in">
+                <span class="h-name">{h.name}</span>
+                {#if h.url}<span class="mono url">{h.url}</span>{/if}
+                {#if h.error}<span class="h-err" title={h.error}>{h.error}</span>{/if}
+                </div>
+              </td>
               <td class="status {statusClass(h.status)}">{h.status ?? "erro"}</td>
               <td class="muted nowrap">{h.elapsed_ms != null ? formatTime(h.elapsed_ms) : ""}</td>
               <td class="danger-text">{#if !h.passed}<Icon name="x" size={14} />{/if}</td>
@@ -65,7 +72,9 @@
         </tbody>
       </table>
     {:else}
-      <p class="empty">Nada enviado ainda neste workspace.</p>
+      <EmptyState icon="history" title="Nada enviado ainda">
+        Cada envio fica aqui, com a resposta, para comparar e reabrir depois.
+      </EmptyState>
     {/if}
   </div>
 </div>
@@ -74,6 +83,35 @@
   .body {
     overflow: auto;
     padding: 0 16px 24px;
+  }
+
+  .req {
+    max-width: 0;
+    width: 100%;
+  }
+
+  .req-in {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+  }
+
+  .h-name {
+    font-weight: 500;
+  }
+
+  .req .url,
+  .h-err {
+    font-size: 11.5px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .h-err {
+    color: var(--danger);
   }
 
   .filter {

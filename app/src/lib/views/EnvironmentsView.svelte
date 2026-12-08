@@ -1,4 +1,5 @@
 <script lang="ts">
+  import EmptyState from "$lib/components/EmptyState.svelte";
   import { untrack } from "svelte";
   import { store } from "$lib/store.svelte";
   import { api } from "$lib/api";
@@ -126,7 +127,10 @@
         </p>
       </section>
     {:else}
-      <p class="empty">Crie um ambiente para trocar de dev para produção com um clique.</p>
+      <EmptyState icon="environments" title="Nenhum ambiente ainda">
+        Um ambiente guarda variáveis como <code>{"{{base_url}}"}</code> e <code>{"{{token}}"}</code>. Crie um para trocar
+        de dev para produção com um clique.
+      </EmptyState>
     {/if}
   </div>
 </div>

@@ -552,3 +552,11 @@ body.recording [data-sensitive] {
 body.recording input[type="password"] {
   filter: blur(6px);
 }
+
+/* Corpo rolável das telas (Ambientes, Runner, Mock...). */
+.view > .body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 16px 24px;
+}

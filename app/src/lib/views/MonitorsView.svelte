@@ -1,4 +1,5 @@
 <script lang="ts">
+  import EmptyState from "$lib/components/EmptyState.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import { store } from "$lib/store.svelte";
   import { api } from "$lib/api";
@@ -111,7 +112,12 @@
         {/if}
       </section>
     {:else}
-      {#if !editing}<p class="empty">Nenhum monitor.</p>{/if}
+      {#if !editing}
+        <EmptyState icon="monitors" title="Nenhum monitor">
+          Um monitor roda uma pasta a cada tantos minutos enquanto o app está aberto e avisa quando algum teste falha.
+          {#snippet action()}<button class="btn primary" onclick={() => edit()}>Criar monitor</button>{/snippet}
+        </EmptyState>
+      {/if}
     {/each}
   </div>
 </div>
