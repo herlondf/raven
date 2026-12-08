@@ -386,6 +386,27 @@ kbd {
   border-radius: var(--radius) var(--radius) 0 0;
 }
 
+/* Abas que se ajustam à largura (o resto vai para "Mais"). */
+.tabs.fit {
+  overflow: hidden;
+}
+
+.tabs.measure {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+  height: 0;
+  border: 0;
+  overflow: hidden;
+  width: max-content;
+}
+
+.tabs .more-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
 .tabs .count {
   font-size: 12px;
   color: var(--muted);

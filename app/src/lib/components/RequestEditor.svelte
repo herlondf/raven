@@ -135,6 +135,57 @@
 
   const headerCount = $derived(tab.headers.filter((h) => h.key.trim()).length);
   const scriptCount = $derived((tab.pre.trim() ? 1 : 0) + (tab.post.trim() ? 1 : 0));
+
+  // Abas da requisição. As que não cabem na largura vão para "Mais"; a ativa sempre aparece.
+  type TabDef = { id: Section; label: string; badge: string | number };
+  const tabDefs = $derived<TabDef[]>(
+    [
+      { id: "params", label: "Params", badge: paramCount || "" },
+      { id: "auth", label: "Auth", badge: authLabel || "" },
+      { id: "headers", label: "Headers", badge: headerCount || "" },
+      { id: "body", label: "Corpo", badge: tab.bodyMode !== "none" ? tab.bodyMode : "" },
+      { id: "scripts", label: "Scripts", badge: scriptCount || "" },
+      { id: "examples", label: "Exemplos", badge: tab.examples.length || "" },
+      { id: "options", label: "Ajustes", badge: optionCount || "" },
+      { id: "docs", label: "Docs", badge: tab.docs.trim() ? "•" : "" },
+    ].filter((t) => !kind || !["body", "scripts", "examples"].includes(t.id)) as TabDef[],
+  );
+  let tabsEl = $state<HTMLElement | null>(null);
+  let measureEl = $state<HTMLElement | null>(null);
+  let tabsWidth = $state(0);
+  let fit = $state(99);
+
+  $effect(() => {
+    void tabDefs;
+    const w = tabsWidth;
+    if (!measureEl || !w) return;
+    const widths = [...measureEl.children].map((e) => (e as HTMLElement).offsetWidth + 2);
+    const more = widths.pop() ?? 70;
+    const total = widths.reduce((a, b) => a + b, 0);
+    if (total <= w) {
+      fit = widths.length;
+      return;
+    }
+    let sum = 0;
+    let n = 0;
+    while (n < widths.length && sum + widths[n] <= w - more) sum += widths[n++];
+    fit = Math.max(1, n);
+  });
+
+  const shownTabs = $derived.by(() => {
+    const vis = tabDefs.slice(0, fit);
+    const active = tabDefs.find((t) => t.id === section);
+    if (active && !vis.includes(active)) vis[vis.length - 1] = active;
+    return vis;
+  });
+  const hiddenTabs = $derived(tabDefs.filter((t) => !shownTabs.includes(t)));
+
+  function hiddenTabsMenu(e: MouseEvent) {
+    store.openMenu(
+      e,
+      hiddenTabs.map((t) => ({ label: t.badge ? `${t.label} (${t.badge})` : t.label, run: () => (section = t.id) })),
+    );
+  }
   const dirty = $derived(isDirty(tab));
 
   const BODY_MODES: [BodyMode, string][] = [
@@ -284,33 +335,24 @@
   <SplitPane vertical={ui.layout === "rows"} bind:ratio={ui.split}>
     {#snippet first()}
     <section class="request" bind:this={sectionEl}>
-      <div class="tabs" role="tablist">
-        <button role="tab" aria-selected={section === "params"} onclick={() => (section = "params")} data-testid="tab-params">
-          Params{#if paramCount}<span class="count">{paramCount}</span>{/if}
-        </button>
-        <button role="tab" aria-selected={section === "auth"} onclick={() => (section = "auth")} data-testid="tab-auth">
-          Auth{#if authLabel}<span class="count">{authLabel}</span>{/if}
-        </button>
-        <button role="tab" aria-selected={section === "headers"} onclick={() => (section = "headers")} data-testid="tab-headers">
-          Headers{#if headerCount}<span class="count">{headerCount}</span>{/if}
-        </button>
-        {#if !kind}
-        <button role="tab" aria-selected={section === "body"} onclick={() => (section = "body")} data-testid="tab-body">
-          Corpo{#if tab.bodyMode !== "none"}<span class="count">{tab.bodyMode}</span>{/if}
-        </button>
-        <button role="tab" aria-selected={section === "scripts"} onclick={() => (section = "scripts")} data-testid="tab-scripts">
-          Scripts{#if scriptCount}<span class="count">{scriptCount}</span>{/if}
-        </button>
-        <button role="tab" aria-selected={section === "examples"} onclick={() => (section = "examples")} data-testid="tab-examples">
-          Exemplos{#if tab.examples.length}<span class="count">{tab.examples.length}</span>{/if}
-        </button>
+      <div class="tabs fit" role="tablist" bind:this={tabsEl} bind:clientWidth={tabsWidth}>
+        {#each shownTabs as t (t.id)}
+          <button role="tab" aria-selected={section === t.id} onclick={() => (section = t.id)} data-testid="tab-{t.id}">
+            {t.label}{#if t.badge}<span class="count">{t.badge}</span>{/if}
+          </button>
+        {/each}
+        {#if hiddenTabs.length}
+          <button class="more-tabs" aria-haspopup="menu" onclick={hiddenTabsMenu} data-testid="tab-more">
+            Mais{#if hiddenTabs.some((t) => t.badge)}<span class="count">•</span>{/if}<Icon name="caret-down" size={11} />
+          </button>
         {/if}
-        <button role="tab" aria-selected={section === "options"} onclick={() => (section = "options")} data-testid="tab-options">
-          Ajustes{#if optionCount}<span class="count">{optionCount}</span>{/if}
-        </button>
-        <button role="tab" aria-selected={section === "docs"} onclick={() => (section = "docs")} data-testid="tab-docs">
-          Docs{#if tab.docs.trim()}<span class="count">•</span>{/if}
-        </button>
+      </div>
+      <!-- Cópia invisível só para medir a largura de cada aba. -->
+      <div class="tabs measure" aria-hidden="true" bind:this={measureEl}>
+        {#each tabDefs as t (t.id)}
+          <button tabindex="-1">{t.label}{#if t.badge}<span class="count">{t.badge}</span>{/if}</button>
+        {/each}
+        <button tabindex="-1">Mais<span class="count">•</span><Icon name="caret-down" size={11} /></button>
       </div>
 
       {#if section === "params"}
