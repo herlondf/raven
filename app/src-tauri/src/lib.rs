@@ -461,8 +461,29 @@ async fn run_collection(
     state: State<'_, AppState>,
     target: String,
     environment: Option<String>,
+    options: Option<raven_core::RunOptions>,
+    data_file: Option<String>,
 ) -> CmdResult<RunReport> {
-    state.session.run(&target, environment).await.map_err(err)
+    let mut opts = options.unwrap_or_default();
+    opts.environment = environment;
+    if let Some(f) = data_file.filter(|f| !f.is_empty()) {
+        opts.data = raven_core::data::load(std::path::Path::new(&f)).map_err(err)?;
+    }
+    state.session.run_with(&target, &opts).await.map_err(err)
+}
+
+/// Lê um CSV/JSON de dados e devolve as linhas (para mostrar antes de rodar).
+#[tauri::command]
+fn load_run_data(path: String) -> CmdResult<Vec<std::collections::HashMap<String, String>>> {
+    raven_core::data::load(std::path::Path::new(&path)).map_err(err)
+}
+
+#[tauri::command]
+fn export_run(state: State<'_, AppState>, path: String, format: String) -> CmdResult<()> {
+    state
+        .session
+        .export_run(std::path::Path::new(&path), &format)
+        .map_err(err)
 }
 
 // ---------- mock, webhook, monitors ----------
@@ -701,6 +722,8 @@ pub fn run() {
             set_active_environment,
             send_request,
             run_collection,
+            load_run_data,
+            export_run,
             mock_status,
             start_mock,
             stop_mock,

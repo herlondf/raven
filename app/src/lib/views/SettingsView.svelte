@@ -26,7 +26,7 @@
   async function loadNet() {
     if (!store.workspace) return;
     // O núcleo omite o que é padrão; completa aqui.
-    const r = await api.networkConfig().catch(() => null);
+    const r: Partial<NetworkConfig> | null = await api.networkConfig().catch(() => null);
     net = r && { proxy: "", verify_tls: true, ca_cert: "", timeout_ms: 60000, cookies: true, ...r };
     netSaved = JSON.stringify(net);
   }

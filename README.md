@@ -17,7 +17,11 @@ Proposta completa: [PROPOSTA.md](./PROPOSTA.md).
   `environments/<nome>.secret.yaml`, que o git ignora.
 - **Pré e pós-scripts** em JavaScript (QuickJS embutido): `req`, `res`, `env`, `vars`, `expect`, `test`,
   `console`, e compatibilidade com `pm.*` do Postman. Sem disco e sem rede; limite de 5 s e 64 MB.
-- **Testes e runner**: roda uma pasta inteira em ordem e mostra o relatório. Também na linha de comando.
+- **Testes e runner**: roda uma pasta inteira em ordem e mostra o relatório. Aceita dados (CSV ou
+  JSON: cada linha vira uma volta), atraso entre requisições e parar na primeira falha. Exporta
+  relatório HTML e JUnit. Também na linha de comando.
+- **Rede e cookies**: proxy, CA própria, timeout e TLS por workspace; timeout, redirecionamento e
+  TLS por requisição. Os cookies que os servidores mandam voltam sozinhos, e dá para ver e apagar.
 - **Importar do Postman**: collections v2.x e ambientes. Auth vira header; respostas salvas viram exemplos;
   o que não tem equivalente vira aviso.
 - **Mock server**: responde com os exemplos salvos. `{{base_url}}/users/:id` vira a rota `/users/*`.
@@ -108,6 +112,8 @@ raven-cli -w meu-workspace list
 raven-cli -w meu-workspace send usuarios/criar.yaml --env dev
 raven-cli -w meu-workspace run usuarios --env homolog    # código 1 se algo falhar (CI)
 raven-cli -w meu-workspace run --json > relatorio.json
+raven-cli -w meu-workspace run usuarios --data clientes.csv --delay 200 --bail \
+  --junit resultados.xml --html relatorio.html
 ```
 
 ## Controle por IA (MCP)

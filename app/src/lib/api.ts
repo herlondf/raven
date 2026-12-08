@@ -55,8 +55,10 @@ export const api = {
     invoke<void>("save_file", { path, text, base64 }),
   cancelRequest: (ticket: string) => invoke<void>("cancel_request", { ticket }),
   variables: (path: string | null) => invoke<T.VarInfo[]>("variables", { path }),
-  runCollection: (target: string, environment: string | null) =>
-    invoke<T.RunReport>("run_collection", { target, environment }),
+  runCollection: (target: string, environment: string | null, options: T.RunOptions | null = null, dataFile: string | null = null) =>
+    invoke<T.RunReport>("run_collection", { target, environment, options, dataFile }),
+  loadRunData: (path: string) => invoke<Record<string, string>[]>("load_run_data", { path }),
+  exportRun: (path: string, format: "junit" | "html" | "json") => invoke<void>("export_run", { path, format }),
 
   mockStatus: () => invoke<T.MockStatus>("mock_status"),
   startMock: (port: number | null) => invoke<T.MockStatus>("start_mock", { port }),

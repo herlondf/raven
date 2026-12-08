@@ -44,6 +44,10 @@ tool run_collection '{"target":"usuarios"}'
 check 'r["report"]["passed"] and r["report"]["tests"] == 3' "runner passou com 3 testes"
 sleep 1; shot 05-runner
 
+tool run_collection '{"target":"usuarios","data":[{"x":"1"},{"x":"2"}],"delay_ms":10,"report_file":"/tmp/raven-e2e-junit.xml"}'
+check 'r["report"]["iterations"] == 2 and r["report"]["requests"] == 2 * len({i["path"] for i in r["report"]["items"]})' "runner com dados: uma volta por linha"
+check 'open("/tmp/raven-e2e-junit.xml").read().count("<testsuite ") == r["report"]["requests"]' "relatório JUnit gravado"
+
 tool send_request '{"request":{"method":"GET","url":"{{base_url}}/nao-existe"}}'
 check 'r["response"]["status"] == 404' "avulsa 404 no mock"
 sleep 1; shot 06-avulsa-404

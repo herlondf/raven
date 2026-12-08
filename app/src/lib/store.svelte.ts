@@ -7,6 +7,7 @@ import { recordFrom, rowsFrom } from "./format";
 import type {
   Auth,
   RequestOptions,
+  RunOptions,
   BodyMode,
   Example,
   McpInfo,
@@ -696,9 +697,9 @@ class Store {
     if (path) await this.openRequest(path);
   }
 
-  async runTarget(target: string, environment: string | null = null) {
+  async runTarget(target: string, environment: string | null = null, options: RunOptions | null = null, dataFile: string | null = null) {
     this.view = "runner";
-    await this.attempt(() => api.runCollection(target, environment));
+    await this.attempt(() => api.runCollection(target, environment, options, dataFile));
   }
 }
 

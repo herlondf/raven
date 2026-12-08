@@ -113,6 +113,9 @@ impl SendOutcome {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct RunItem {
+    /// Volta do runner (0 = primeira). Com dados, uma volta por linha.
+    #[serde(default)]
+    pub iteration: usize,
     pub path: String,
     pub name: String,
     pub method: String,
@@ -127,6 +130,7 @@ pub struct RunItem {
 pub struct RunReport {
     pub target: String,
     pub environment: Option<String>,
+    pub iterations: usize,
     pub items: Vec<RunItem>,
     pub requests: usize,
     pub failed_requests: usize,
@@ -134,6 +138,25 @@ pub struct RunReport {
     pub failed_tests: usize,
     pub duration_ms: u64,
     pub passed: bool,
+}
+
+/// Como rodar uma pasta: ambiente, dados por iteração, atraso.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct RunOptions {
+    #[serde(default)]
+    pub environment: Option<String>,
+    /// Uma linha por volta; as chaves viram variáveis (acima do ambiente).
+    #[serde(default)]
+    pub data: Vec<HashMap<String, String>>,
+    /// Voltas sem dados (padrão 1). Com dados, vale o número de linhas.
+    #[serde(default)]
+    pub iterations: Option<usize>,
+    /// Espera entre uma requisição e a próxima.
+    #[serde(default)]
+    pub delay_ms: u64,
+    /// Para na primeira requisição que falhar.
+    #[serde(default)]
+    pub bail: bool,
 }
 
 #[derive(Default)]
@@ -148,6 +171,7 @@ struct State {
 pub struct Session {
     /// Um cliente por combinação de ajustes de rede (redirecionamento, TLS, proxy...).
     clients: Mutex<HashMap<String, reqwest::Client>>,
+    last_run: Mutex<Option<RunReport>>,
     cookies: Arc<crate::cookies::CookieJar>,
     state: RwLock<State>,
     listeners: RwLock<Vec<Listener>>,
@@ -262,6 +286,7 @@ impl Session {
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
             clients: Mutex::default(),
+            last_run: Mutex::default(),
             cookies: Arc::default(),
             state: RwLock::default(),
             listeners: RwLock::default(),
@@ -655,7 +680,7 @@ impl Session {
     /// às pastas (variáveis, headers e scripts herdados); `None` = avulsa.
     pub async fn send(&self, path: Option<&str>, req: Request) -> SendOutcome {
         let env = self.active_environment();
-        let outcome = self.execute(path, req, env).await;
+        let outcome = self.execute(path, req, env, &HashMap::new()).await;
         self.record_history(&outcome);
         self.emit(Event::RequestSent {
             outcome: outcome.clone(),
@@ -674,6 +699,7 @@ impl Session {
         path: Option<&str>,
         req: Request,
         env_name: Option<String>,
+        data: &HashMap<String, String>,
     ) -> SendOutcome {
         let mut out = SendOutcome {
             path: path.map(Into::into),
@@ -685,7 +711,10 @@ impl Session {
             tests: Vec::new(),
             logs: Vec::new(),
         };
-        if let Err(e) = self.execute_inner(path, req, env_name, &mut out).await {
+        if let Err(e) = self
+            .execute_inner(path, req, env_name, data, &mut out)
+            .await
+        {
             out.error = Some(e.to_string());
         }
         out
@@ -696,6 +725,7 @@ impl Session {
         path: Option<&str>,
         mut req: Request,
         env_name: Option<String>,
+        data: &HashMap<String, String>,
         out: &mut SendOutcome,
     ) -> Result<(), Error> {
         let ws = self.workspace().ok();
@@ -747,9 +777,10 @@ impl Session {
             .map(Into::into)
             .collect();
 
-        // Scripts veem `vars` = pasta + workspace + vars de execução.
+        // Scripts veem `vars` = pasta + workspace + dados da iteração + vars de execução.
         let script_vars = |runtime: &HashMap<String, String>| {
             let mut v = inherited.variables.clone();
+            v.extend(data.clone());
             v.extend(runtime.clone());
             v
         };
@@ -842,9 +873,10 @@ impl Session {
             absolutize_files(body, &ws.root);
         }
 
-        // Ordem de prioridade: workspace < pasta < ambiente < vars de execução.
+        // Ordem de prioridade: workspace < pasta < ambiente < dados do runner < vars de execução.
         let mut all_vars = inherited.variables.clone();
         all_vars.extend(env.clone());
+        all_vars.extend(data.clone());
         all_vars.extend(runtime.clone());
         if let Ok(text) = serde_json::to_string(&req) {
             crate::vars::add_dynamic(&mut all_vars, &text);
@@ -951,7 +983,39 @@ impl Session {
     /// Roda todas as requisições de uma pasta (ou uma só), em ordem, e devolve o relatório.
     /// `env` = `None` usa o ambiente ativo.
     pub async fn run(&self, target: &str, env: Option<String>) -> Result<RunReport, Error> {
-        self.run_inner(target, env, true).await
+        let opts = RunOptions {
+            environment: env,
+            ..Default::default()
+        };
+        self.run_inner(target, &opts, true).await
+    }
+
+    /// Runner com dados, iterações e atraso (ver [`RunOptions`]).
+    pub async fn run_with(&self, target: &str, opts: &RunOptions) -> Result<RunReport, Error> {
+        self.run_inner(target, opts, true).await
+    }
+
+    /// Último relatório do runner (não conta os monitors).
+    pub fn last_run(&self) -> Option<RunReport> {
+        self.last_run.lock().unwrap().clone()
+    }
+
+    /// Grava o último relatório em `junit`, `html` ou `json`.
+    pub fn export_run(&self, path: &Path, format: &str) -> Result<(), Error> {
+        let r = self
+            .last_run()
+            .ok_or_else(|| Error::Other("nenhuma execução do runner ainda".into()))?;
+        let text = match format {
+            "junit" | "xml" => crate::report::junit(&r),
+            "html" => crate::report::html(&r),
+            "json" => serde_json::to_string_pretty(&r).unwrap_or_default(),
+            f => {
+                return Err(Error::Other(format!(
+                    "formato desconhecido: {f} (junit, html ou json)"
+                )));
+            }
+        };
+        std::fs::write(path, text).map_err(|e| Error::io(path, e))
     }
 
     /// Como [`Session::run`], sem eventos de progresso (usado pelos monitors).
@@ -960,67 +1024,91 @@ impl Session {
         target: &str,
         env: Option<String>,
     ) -> Result<RunReport, Error> {
-        self.run_inner(target, env, false).await
+        let opts = RunOptions {
+            environment: env,
+            ..Default::default()
+        };
+        self.run_inner(target, &opts, false).await
     }
 
     async fn run_inner(
         &self,
         target: &str,
-        env: Option<String>,
+        opts: &RunOptions,
         emit: bool,
     ) -> Result<RunReport, Error> {
         let ws = self.workspace()?;
         let paths = ws.requests_in(target)?;
-        let env = env.or_else(|| self.active_environment());
+        let env = opts
+            .environment
+            .clone()
+            .or_else(|| self.active_environment());
         if let Some(n) = &env
             && !ws.list_environments()?.contains(n)
         {
             return Err(Error::NotFound(format!("ambiente {n}")));
         }
+        let rows: Vec<HashMap<String, String>> = if opts.data.is_empty() {
+            vec![HashMap::new(); opts.iterations.unwrap_or(1).max(1)]
+        } else {
+            opts.data.clone()
+        };
+        let total = paths.len() * rows.len();
         let start = Instant::now();
         if emit {
             self.emit(Event::RunStarted {
                 target: target.into(),
-                total: paths.len(),
+                total,
             });
         }
         let mut items = Vec::new();
-        for (i, path) in paths.iter().enumerate() {
-            let item = match ws.read_request(path) {
-                Ok(req) => {
-                    let method = req.method.to_uppercase();
-                    let o = self.execute(Some(path), req, env.clone()).await;
-                    self.record_history(&o);
-                    RunItem {
-                        path: path.clone(),
-                        name: o.name.clone(),
-                        method,
-                        status: o.response.as_ref().map(|r| r.status),
-                        elapsed_ms: o.response.as_ref().map(|r| r.elapsed_ms),
-                        passed: o.passed(),
-                        error: o.error,
-                        tests: o.tests,
-                    }
+        'run: for (it, row) in rows.iter().enumerate() {
+            for path in &paths {
+                if !items.is_empty() && opts.delay_ms > 0 {
+                    tokio::time::sleep(std::time::Duration::from_millis(opts.delay_ms)).await;
                 }
-                Err(e) => RunItem {
-                    path: path.clone(),
-                    name: path.clone(),
-                    method: "?".into(),
-                    status: None,
-                    elapsed_ms: None,
-                    error: Some(e.to_string()),
-                    tests: Vec::new(),
-                    passed: false,
-                },
-            };
-            if emit {
-                self.emit(Event::RunProgress {
-                    item: item.clone(),
-                    done: i + 1,
-                    total: paths.len(),
-                });
+                let item = match ws.read_request(path) {
+                    Ok(req) => {
+                        let method = req.method.to_uppercase();
+                        let o = self.execute(Some(path), req, env.clone(), row).await;
+                        self.record_history(&o);
+                        RunItem {
+                            iteration: it,
+                            path: path.clone(),
+                            name: o.name.clone(),
+                            method,
+                            status: o.response.as_ref().map(|r| r.status),
+                            elapsed_ms: o.response.as_ref().map(|r| r.elapsed_ms),
+                            passed: o.passed(),
+                            error: o.error,
+                            tests: o.tests,
+                        }
+                    }
+                    Err(e) => RunItem {
+                        iteration: it,
+                        path: path.clone(),
+                        name: path.clone(),
+                        method: "?".into(),
+                        status: None,
+                        elapsed_ms: None,
+                        error: Some(e.to_string()),
+                        tests: Vec::new(),
+                        passed: false,
+                    },
+                };
+                let failed = !item.passed;
+                if emit {
+                    self.emit(Event::RunProgress {
+                        item: item.clone(),
+                        done: items.len() + 1,
+                        total,
+                    });
+                }
+                items.push(item);
+                if failed && opts.bail {
+                    break 'run;
+                }
             }
-            items.push(item);
         }
         let tests = items.iter().map(|i| i.tests.len()).sum();
         let failed_tests = items
@@ -1031,6 +1119,7 @@ impl Session {
         let report = RunReport {
             target: target.into(),
             environment: env,
+            iterations: rows.len(),
             requests: items.len(),
             failed_requests,
             tests,
@@ -1040,6 +1129,7 @@ impl Session {
             items,
         };
         if emit {
+            *self.last_run.lock().unwrap() = Some(report.clone());
             self.emit(Event::RunFinished {
                 report: report.clone(),
             });
@@ -1312,6 +1402,63 @@ mod tests {
         };
         let o = s.send(None, get(format!("{base}/redirect"), no)).await;
         assert_eq!(o.response.unwrap().status, 302);
+    }
+
+    #[tokio::test]
+    async fn runner_com_dados_e_bail() {
+        let (s, _) = session_with_ws();
+        let base = echo_server().await;
+        s.save_environment(&env(
+            "dev",
+            &[("base_url", &base, false), ("id", "env", false)],
+        ))
+        .unwrap();
+        s.set_active_environment(Some("dev")).unwrap();
+        let req = Request {
+            name: "Usuário".into(),
+            url: "{{base_url}}/users/{{id}}".into(),
+            scripts: Some(Scripts {
+                post: Some(r#"test("é o id da linha", () => expect(res.json().path).toBe("/users/" + vars.get("id")));"#.into()),
+                pre: None,
+            }),
+            ..Default::default()
+        };
+        s.create_request("", &req).unwrap();
+        let data = crate::data::parse("id\n7\n8\n").unwrap();
+        let opts = RunOptions {
+            data,
+            ..Default::default()
+        };
+        let r = s.run_with("", &opts).await.unwrap();
+        assert_eq!(
+            (r.iterations, r.requests, r.failed_tests),
+            (2, 2, 0),
+            "{r:?}"
+        );
+        assert_eq!(r.items[1].iteration, 1);
+
+        // bail: para na primeira falha (status 500 de propósito).
+        s.create_request(
+            "",
+            &Request {
+                name: "Zzz quebra".into(),
+                url: "{{base_url}}/status/500".into(),
+                scripts: Some(Scripts {
+                    post: Some("test('200', () => expect(res.status).toBe(200));".into()),
+                    pre: None,
+                }),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let opts = RunOptions {
+            data: crate::data::parse("id\n1\n2\n3\n").unwrap(),
+            bail: true,
+            ..Default::default()
+        };
+        let r = s.run_with("", &opts).await.unwrap();
+        assert_eq!(r.requests, 2, "parou na primeira falha");
+        assert!(!r.passed);
     }
 
     #[tokio::test]

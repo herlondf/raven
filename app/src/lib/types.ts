@@ -148,7 +148,14 @@ export interface FolderConfig {
   scripts?: Scripts | null;
 }
 
+export interface RunOptions {
+  iterations?: number | null;
+  delay_ms?: number;
+  bail?: boolean;
+}
+
 export interface RunItem {
+  iteration: number;
   path: string;
   name: string;
   method: string;
@@ -162,6 +169,7 @@ export interface RunItem {
 export interface RunReport {
   target: string;
   environment: string | null;
+  iterations: number;
   items: RunItem[];
   requests: number;
   failed_requests: number;

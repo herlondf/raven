@@ -1,6 +1,6 @@
 //! Ferramentas MCP. Cada uma chama a Session; a tela acompanha pelos eventos.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use indexmap::IndexMap;
@@ -273,8 +273,18 @@ pub fn list() -> Vec<Value> {
         tool(
             "run_collection",
             "Rodar collection",
-            "Roda os testes de uma pasta (ou de tudo) e devolve o relatório.",
-            json!({ "target": s("Pasta ou requisição; \"\" = tudo"), "environment": s("Ambiente; padrão = ativo") }),
+            "Roda os testes de uma pasta (ou de tudo) e devolve o relatório. Com dados (lista de objetos ou um CSV/JSON), cada linha vira uma volta e suas colunas viram variáveis. Pode gravar relatório JUnit/HTML.",
+            json!({
+                "target": s("Pasta ou requisição; \"\" = tudo"),
+                "environment": s("Ambiente; padrão = ativo"),
+                "data": { "type": "array", "items": { "type": "object" }, "description": "Uma linha por volta, ex.: [{\"id\": 1}, {\"id\": 2}]" },
+                "data_file": s("Caminho absoluto de um .csv ou .json com os dados"),
+                "iterations": { "type": "integer", "description": "Voltas sem dados (padrão 1)" },
+                "delay_ms": { "type": "integer", "description": "Espera entre requisições" },
+                "bail": { "type": "boolean", "description": "Para na primeira falha" },
+                "report_file": s("Grava o relatório neste caminho absoluto"),
+                "report_format": { "type": "string", "enum": ["junit", "html", "json"], "description": "Padrão: pela extensão (.xml = junit, .html, .json)" }
+            }),
             &[],
         ),
         tool(
@@ -589,8 +599,36 @@ pub async fn call(session: &Arc<Session>, name: &str, args: Value) -> R {
         }
         "run_collection" => {
             let target = str_arg(&args, "target").unwrap_or("");
-            let env = str_arg(&args, "environment").map(String::from);
-            Ok(json!({ "report": s.run(target, env).await? }))
+            let mut opts = raven_core::RunOptions {
+                environment: str_arg(&args, "environment").map(String::from),
+                iterations: args
+                    .get("iterations")
+                    .and_then(Value::as_u64)
+                    .map(|n| n as usize),
+                delay_ms: args.get("delay_ms").and_then(Value::as_u64).unwrap_or(0),
+                bail: args.get("bail").and_then(Value::as_bool).unwrap_or(false),
+                ..Default::default()
+            };
+            if let Some(d) = args.get("data").filter(|d| !d.is_null()) {
+                opts.data =
+                    raven_core::data::parse(&d.to_string()).map_err(raven_core::Error::Other)?;
+            } else if let Some(f) = str_arg(&args, "data_file") {
+                opts.data = raven_core::data::load(Path::new(f))?;
+            }
+            let report = s.run_with(target, &opts).await?;
+            let mut out = json!({ "report": report });
+            if let Some(f) = str_arg(&args, "report_file") {
+                let fmt = str_arg(&args, "report_format").unwrap_or(if f.ends_with(".html") {
+                    "html"
+                } else if f.ends_with(".json") {
+                    "json"
+                } else {
+                    "junit"
+                });
+                s.export_run(Path::new(f), fmt)?;
+                out["report_file"] = json!(f);
+            }
+            Ok(out)
         }
         "import_postman" => {
             let into = str_arg(&args, "into").unwrap_or("");

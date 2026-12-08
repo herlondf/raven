@@ -4,6 +4,7 @@ pub mod auth;
 pub mod codegen;
 pub mod cookies;
 pub mod curl;
+pub mod data;
 mod error;
 pub mod file;
 pub mod history;
@@ -12,6 +13,7 @@ pub mod mock;
 mod model;
 pub mod monitor;
 pub mod postman;
+pub mod report;
 pub mod script;
 mod servers;
 pub mod session;
@@ -26,6 +28,8 @@ pub use error::Error;
 pub use model::{
     ApiKeyIn, Auth, Body, Example, OAuthGrant, Part, Request, RequestOptions, Scripts,
 };
-pub use session::{Event, RunReport, SendOutcome, Session, VarInfo, WorkspaceInfo};
+pub use session::{
+    Event, RunItem, RunOptions, RunReport, SendOutcome, Session, VarInfo, WorkspaceInfo,
+};
 pub use vars::{DYNAMIC as DYNAMIC_VARS, resolve_vars};
 pub use workspace::{EnvVar, Environment, FolderConfig, Node, Workspace, WorkspaceConfig};

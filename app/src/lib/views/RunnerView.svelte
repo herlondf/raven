@@ -3,10 +3,73 @@
   import Icon from "$lib/components/Icon.svelte";
   import { store } from "$lib/store.svelte";
   import { formatTime, methodColor, statusClass } from "$lib/format";
+  import { api, saveDialog } from "$lib/api";
+  import { open } from "@tauri-apps/plugin-dialog";
 
   let target = $state("");
   let env = $state<string>("");
   let expanded = $state<Record<number, boolean>>({});
+
+  // Opções da execução.
+  let dataFile = $state("");
+  let dataRows = $state<Record<string, string>[] | null>(null);
+  let dataError = $state("");
+  let iterations = $state(1);
+  let delay = $state(0);
+  let bail = $state(false);
+
+  const columns = $derived(dataRows?.length ? Object.keys(dataRows[0]) : []);
+
+  async function loadData() {
+    dataError = "";
+    dataRows = null;
+    if (!dataFile.trim()) return;
+    try {
+      dataRows = await api.loadRunData(dataFile.trim());
+    } catch (e) {
+      dataError = String(e);
+    }
+  }
+
+  async function pickData() {
+    const p = await open({
+      multiple: false,
+      directory: false,
+      title: "Dados do runner",
+      filters: [{ name: "CSV ou JSON", extensions: ["csv", "json"] }],
+    });
+    if (typeof p === "string") {
+      dataFile = p;
+      loadData();
+    }
+  }
+
+  function clearData() {
+    dataFile = "";
+    dataRows = null;
+    dataError = "";
+  }
+
+  function start() {
+    store.runTarget(
+      target,
+      env || null,
+      { iterations: dataRows ? null : Math.max(1, iterations || 1), delay_ms: Math.max(0, delay || 0), bail },
+      dataRows ? dataFile.trim() : null,
+    );
+  }
+
+  async function exportAs(format: "junit" | "html") {
+    const ext = format === "junit" ? "xml" : "html";
+    const path = await saveDialog({ title: "Salvar relatório", defaultPath: `relatorio-raven.${ext}` });
+    if (path) await store.attempt(() => api.exportRun(path, format), `Relatório salvo em ${path}`);
+  }
+
+  /** Cabeçalho "Volta N" antes do primeiro item de cada volta. */
+  function newIteration(i: number) {
+    const items = r.items;
+    return (report?.iterations ?? (r.items.at(-1)?.iteration ?? 0) + 1) > 1 && (i === 0 || items[i - 1].iteration !== items[i].iteration);
+  }
 
   const r = $derived(store.run);
   const report = $derived(r.report);
@@ -36,10 +99,44 @@
       <option value="">Ambiente ativo{store.activeEnv ? ` (${store.activeEnv})` : ""}</option>
       {#each store.environments as e (e)}<option value={e}>{e}</option>{/each}
     </select>
-    <button class="btn primary" disabled={r.running} onclick={() => store.runTarget(target, env || null)} data-testid="runner-run">
-      {r.running ? "Rodando…" : "Rodar"}
+    <span class="spacer"></span>
+    <button class="btn primary" disabled={r.running || !!dataError} onclick={start} data-testid="runner-run">
+      <Icon name="play" size={14} />{r.running ? "Rodando…" : "Rodar"}
     </button>
   </header>
+
+  <div class="opts" data-testid="runner-options">
+    <div class="opt data">
+      <label for="run-data">Dados</label>
+      <div class="inline">
+        <input
+          id="run-data"
+          class="field mono"
+          placeholder="CSV ou JSON: cada linha vira uma volta"
+          bind:value={dataFile}
+          onchange={loadData}
+          spellcheck="false"
+          data-testid="runner-data"
+        />
+        <button class="btn" onclick={pickData}>Escolher…</button>
+        {#if dataFile}<button class="icon" aria-label="Tirar dados" title="Tirar dados" onclick={clearData}><Icon name="x" size={14} /></button>{/if}
+      </div>
+      {#if dataError}
+        <span class="err small">{dataError}</span>
+      {:else if dataRows}
+        <span class="muted small" data-testid="runner-data-info">{dataRows.length} linha(s) · {#each columns as c, i (c)}{i ? ", " : ""}<code>{`{{${c}}}`}</code>{/each}</span>
+      {/if}
+    </div>
+    <div class="opt">
+      <label for="run-iter">Voltas</label>
+      <input id="run-iter" class="field num" type="number" min="1" bind:value={iterations} disabled={!!dataRows} title={dataRows ? "Com dados, uma volta por linha" : ""} data-testid="runner-iterations" />
+    </div>
+    <div class="opt">
+      <label for="run-delay">Atraso</label>
+      <div class="inline"><input id="run-delay" class="field num" type="number" min="0" step="100" bind:value={delay} data-testid="runner-delay" /><span class="muted small">ms</span></div>
+    </div>
+    <label class="check"><input type="checkbox" bind:checked={bail} data-testid="runner-bail" /> Parar na 1ª falha</label>
+  </div>
 
   <div class="body">
     {#if r.running || r.items.length}
@@ -49,14 +146,20 @@
           <span>{report.requests} requisições · {report.failed_requests} com falha</span>
           <span>{report.tests - report.failed_tests}/{report.tests} testes</span>
           <span>{formatTime(report.duration_ms)}</span>
+          {#if report.iterations > 1}<span>{report.iterations} voltas</span>{/if}
           {#if report.environment}<span>ambiente {report.environment}</span>{/if}
         {:else}
           <span>Rodando {r.items.length}/{r.total}…</span>
         {/if}
         <progress max={r.total || 1} value={r.items.length}></progress>
+        {#if report}
+          <button class="btn ghost" onclick={() => exportAs("html")} data-testid="runner-export-html"><Icon name="export" size={14} />HTML</button>
+          <button class="btn ghost" onclick={() => exportAs("junit")} data-testid="runner-export-junit"><Icon name="export" size={14} />JUnit</button>
+        {/if}
       </div>
       <ul class="items" data-testid="runner-items">
         {#each r.items as item, i (i)}
+          {#if newIteration(i)}<li class="iter">Volta {item.iteration + 1}</li>{/if}
           <li class:fail={!item.passed} data-testid="runner-item-{i}">
             <button class="row" onclick={() => (expanded[i] = !expanded[i])}>
               <span class="mark"><Icon name={item.passed ? "check" : "x"} size={16} /></span>
@@ -93,6 +196,69 @@
   .body {
     overflow: auto;
     padding: 0 16px 24px;
+  }
+
+  .opts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 12px 20px;
+    padding: 0 16px 14px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 4px;
+  }
+
+  .opt {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .opt label {
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .opt.data {
+    flex: 1 1 360px;
+    min-width: 0;
+  }
+
+  .opt.data input {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .inline {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .num {
+    width: 90px;
+  }
+
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    padding-bottom: 7px;
+  }
+
+  .small {
+    font-size: 12px;
+  }
+
+  .iter {
+    padding: 6px 10px;
+    font-size: 11.5px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+    background: var(--surface-2);
   }
 
   .summary {

@@ -29,6 +29,24 @@ enum Cmd {
         /// Relatório em JSON.
         #[arg(long)]
         json: bool,
+        /// CSV ou JSON com dados: uma volta por linha, colunas viram variáveis.
+        #[arg(short, long)]
+        data: Option<PathBuf>,
+        /// Número de voltas (sem --data).
+        #[arg(short = 'n', long)]
+        iterations: Option<usize>,
+        /// Espera entre requisições, em ms.
+        #[arg(long, default_value_t = 0)]
+        delay: u64,
+        /// Para na primeira falha.
+        #[arg(long)]
+        bail: bool,
+        /// Grava relatório JUnit (XML) para o CI.
+        #[arg(long, value_name = "ARQUIVO")]
+        junit: Option<PathBuf>,
+        /// Grava relatório HTML.
+        #[arg(long, value_name = "ARQUIVO")]
+        html: Option<PathBuf>,
     },
     /// Dispara uma requisição e mostra a resposta.
     Send {
@@ -80,8 +98,36 @@ async fn run(cli: Cli) -> Result<ExitCode, raven_core::Error> {
     }
     session.open_workspace(&cli.workspace)?;
     match cli.cmd {
-        Cmd::Run { target, env, json } => {
-            let report = session.run(&target, env).await?;
+        Cmd::Run {
+            target,
+            env,
+            json,
+            data,
+            iterations,
+            delay,
+            bail,
+            junit,
+            html,
+        } => {
+            let opts = raven_core::RunOptions {
+                environment: env,
+                data: match &data {
+                    Some(f) => raven_core::data::load(f)?,
+                    None => Vec::new(),
+                },
+                iterations,
+                delay_ms: delay,
+                bail,
+            };
+            let report = session.run_with(&target, &opts).await?;
+            if let Some(f) = &junit {
+                session.export_run(f, "junit")?;
+                eprintln!("JUnit em {}", f.display());
+            }
+            if let Some(f) = &html {
+                session.export_run(f, "html")?;
+                eprintln!("HTML em {}", f.display());
+            }
             if json {
                 println!("{}", serde_json::to_string_pretty(&report).unwrap());
             } else {
@@ -173,6 +219,12 @@ async fn run(cli: Cli) -> Result<ExitCode, raven_core::Error> {
 
 fn print_report(r: &RunReport) {
     for item in &r.items {
+        if r.iterations > 1
+            && r.items.iter().position(|i| i.iteration == item.iteration)
+                == r.items.iter().position(|i| std::ptr::eq(i, item))
+        {
+            println!("── volta {} de {}", item.iteration + 1, r.iterations);
+        }
         let status = item
             .status
             .map(|s| s.to_string())
