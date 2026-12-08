@@ -69,6 +69,34 @@ O `scripts/e2e.sh` abre o app num compositor headless (`cage`), sem tocar na tel
 
 Ele confere cada passo e salva prints em `target/shots/`.
 
+## Instaladores e releases
+
+A CI (`.github/workflows/ci.yml`) roda num runner self-hosted em container (label `raven`), na
+instância `gha-runner-raven` de `~/containers`. Cada push no `main`:
+
+1. Verifica: `scripts/ci-check.sh` roda fmt, clippy, testes e svelte-check.
+2. Empacota: `scripts/package.sh` gera `.deb`, `.rpm`, AppImage, o instalador do Windows
+   (`-setup.exe`, NSIS) e a `raven-cli` dos dois sistemas, com `SHA256SUMS`.
+3. Publica a release `vX.Y.Z` se a versão ainda não tiver tag.
+
+Tudo é gerado no Linux, na imagem `ci/Containerfile` (Ubuntu 22.04). O instalador do Windows sai por
+compilação cruzada (`cargo-xwin`), recurso que o Tauri ainda chama de experimental.
+
+Para publicar uma versão nova:
+
+```sh
+dev rust scripts/bump-version.sh 0.2.0     # tauri.conf.json, Cargo.toml, package.json e lock
+git commit -am "chore: versão 0.2.0" && git push
+```
+
+Para gerar os instaladores localmente, sem a CI:
+
+```sh
+podman build -t localhost/raven-ci ci/
+podman run --rm --security-opt label=disable -v "$PWD:$PWD" -w "$PWD" \
+  -v raven-ci-cache:/cache localhost/raven-ci scripts/package.sh     # sai em dist/
+```
+
 ## CLI
 
 ```sh
@@ -154,8 +182,12 @@ Prioridade das variáveis: workspace < pasta < ambiente < `vars.set` dos scripts
 ## Limites conhecidos
 
 - O binário release do app tem 16,6 MB no Linux, acima dos ~10 MB estimados na proposta, porque traz
-  QuickJS, SQLite e os servidores embutidos. A CLI tem 9,6 MB. O pacote instalável (`tauri build` com
-  bundle: .deb, .rpm, AppImage, .msi) ainda não foi gerado nem testado.
+  QuickJS, SQLite e os servidores embutidos. Os instaladores têm ~7 MB (`.deb`, `.rpm`) e 4,4 MB
+  (Windows). O AppImage tem 81 MB porque leva o WebKitGTK junto.
+- O instalador do Windows não é assinado (o SmartScreen avisa), não tem `.msi` (o WiX só roda no
+  Windows) e não foi testado num Windows de verdade. O pacote Linux foi testado: o binário do `.deb` abre
+  e envia requisições.
+- Não há build para macOS (precisa de um Mac).
 - Playwright via CDP só funciona no Windows (WebView2). No Linux e no macOS o Tauri usa WebKit.
   Testado aqui só no Linux, com `cage` + `wtype` em vez do Playwright.
 - Scripts não têm `pm.sendRequest`, `pm.cookies`, `CryptoJS` nem `require`. A importação avisa quando aparecem.

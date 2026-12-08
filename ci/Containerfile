@@ -1,0 +1,37 @@
+# Ambiente de build dos instaladores (CI self-hosted e local).
+# Ubuntu 22.04: o binário Linux sai com glibc 2.35 e roda em distros mais antigas.
+# O instalador do Windows (NSIS) sai daqui mesmo, por compilação cruzada (cargo-xwin).
+# Headers do NSIS 3.09 (o 3.08 do 22.04 não tem Win\RestartManager.nsh, que o Tauri usa).
+FROM docker.io/library/ubuntu:24.04 AS nsis
+RUN apt-get update -qq && cd /tmp && apt-get download nsis-common && dpkg-deb -x nsis-common_*.deb /nsis
+
+FROM docker.io/library/ubuntu:22.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update -qq && apt-get install -y --no-install-recommends \
+      build-essential ca-certificates curl git pkg-config file patchelf xz-utils zip unzip \
+      libwebkit2gtk-4.1-dev libsoup-3.0-dev librsvg2-dev libayatana-appindicator3-dev libssl-dev libxdo-dev \
+      nsis cmake nasm clang-15 lld-15 llvm-15 \
+ && rm -rf /var/lib/apt/lists/* \
+ && for t in clang clang-cl lld lld-link llvm-lib llvm-ar llvm-rc llvm-ranlib; do \
+      src=$(ls /usr/bin/$t-15 /usr/lib/llvm-15/bin/$t 2>/dev/null | head -1); \
+      [ -n "$src" ] && ln -sf "$src" /usr/local/bin/$t; done
+COPY --from=nsis /nsis/usr/share/nsis/Include /tmp/nsis-include
+RUN cp -rn /tmp/nsis-include/. /usr/share/nsis/Include/ && rm -rf /tmp/nsis-include
+
+# Node (LTS 22) para o build da tela.
+RUN f=$(curl -fsSL https://nodejs.org/dist/latest-v22.x/SHASUMS256.txt | grep -o 'node-v[0-9.]*-linux-x64.tar.xz' | head -1) \
+ && curl -fsSL "https://nodejs.org/dist/latest-v22.x/$f" | tar xJ -C /usr/local --strip-components=1
+
+# Rust com o alvo do Windows, e o cargo-xwin (baixa o SDK do Windows na primeira vez).
+ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo PATH=/opt/cargo/bin:$PATH
+RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --component rustfmt,clippy \
+      --target x86_64-pc-windows-msvc \
+ && cargo install --locked cargo-xwin \
+ && rm -rf /opt/cargo/registry
+
+# AppImage: o linuxdeploy roda sem FUSE dentro do container.
+ENV APPIMAGE_EXTRACT_AND_RUN=1 \
+    XWIN_CACHE_DIR=/cache/xwin \
+    CARGO_TARGET_DIR=/cache/target \
+    npm_config_cache=/cache/npm
