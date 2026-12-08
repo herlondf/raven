@@ -43,7 +43,9 @@ Proposta completa: [PROPOSTA.md](./PROPOSTA.md).
   atraso e templates no corpo e nos headers: `{{request.params.id}}`, `{{request.query.x}}`,
   `{{request.headers.x}}`, `{{request.body.campo}}`, `{{$uuid}}`, `{{$isoTimestamp}}`…
 - **Webhooks**: recebe qualquer chamada e mostra o que chegou.
-- **Monitors**: rodam uma pasta de tempos em tempos e avisam quando algo falha.
+- **Monitors**: rodam uma pasta de tempos em tempos e avisam quando algo falha. Guardam as rodadas
+  (500 por monitor) e mostram uptime, mediana, p95, um gráfico de tempo por rodada e, por
+  requisição, média, p95, falhas e a linha do tempo.
 - **Controle por IA (MCP)**: 47 ferramentas. Tudo que a IA faz aparece na tela.
 - **Modo gravação**: borra tokens, corpos e caminhos; no Windows liga a porta CDP para o Playwright.
 

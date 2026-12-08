@@ -69,7 +69,15 @@ impl History {
                  passed INTEGER NOT NULL,
                  outcome TEXT NOT NULL
              );
-             CREATE INDEX IF NOT EXISTS history_ws ON history (workspace, id);",
+             CREATE INDEX IF NOT EXISTS history_ws ON history (workspace, id);
+             CREATE TABLE IF NOT EXISTS monitor_runs (
+                 id INTEGER PRIMARY KEY,
+                 workspace TEXT NOT NULL,
+                 monitor TEXT NOT NULL,
+                 ts INTEGER NOT NULL,
+                 result TEXT NOT NULL
+             );
+             CREATE INDEX IF NOT EXISTS monitor_runs_ws ON monitor_runs (workspace, monitor, id);",
         )
         .map_err(db_err)?;
         Ok(Self { conn })
@@ -153,6 +161,65 @@ impl History {
             })
             .map_err(|_| Error::NotFound(format!("histórico {id}")))?;
         serde_json::from_str(&text).map_err(|e| Error::Other(e.to_string()))
+    }
+
+    /// Guarda a rodada de um monitor (fica o bastante para os gráficos).
+    pub fn record_monitor(
+        &self,
+        root: Option<&Path>,
+        r: &crate::monitor::MonitorResult,
+    ) -> Result<(), Error> {
+        let ws = ws_key(root);
+        let json = serde_json::to_string(r).map_err(|e| Error::Other(e.to_string()))?;
+        self.conn
+            .execute(
+                "INSERT INTO monitor_runs (workspace, monitor, ts, result) VALUES (?1, ?2, ?3, ?4)",
+                params![ws, r.monitor, r.ts, json],
+            )
+            .map_err(db_err)?;
+        self.conn
+            .execute(
+                "DELETE FROM monitor_runs WHERE workspace = ?1 AND monitor = ?2 AND id NOT IN
+                 (SELECT id FROM monitor_runs WHERE workspace = ?1 AND monitor = ?2 ORDER BY id DESC LIMIT ?3)",
+                params![ws, r.monitor, crate::monitor::KEEP_STORED as i64],
+            )
+            .map_err(db_err)?;
+        Ok(())
+    }
+
+    /// Mais recentes primeiro.
+    pub fn monitor_runs(
+        &self,
+        root: Option<&Path>,
+        monitor: &str,
+        limit: usize,
+    ) -> Result<Vec<crate::monitor::MonitorResult>, Error> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT result FROM monitor_runs WHERE workspace = ?1 AND monitor = ?2
+                 ORDER BY id DESC LIMIT ?3",
+            )
+            .map_err(db_err)?;
+        let rows = stmt
+            .query_map(params![ws_key(root), monitor, limit as i64], |r| {
+                r.get::<_, String>(0)
+            })
+            .map_err(db_err)?;
+        Ok(rows
+            .filter_map(|t| t.ok())
+            .filter_map(|t| serde_json::from_str(&t).ok())
+            .collect())
+    }
+
+    pub fn delete_monitor_runs(&self, root: Option<&Path>, monitor: &str) -> Result<(), Error> {
+        self.conn
+            .execute(
+                "DELETE FROM monitor_runs WHERE workspace = ?1 AND monitor = ?2",
+                params![ws_key(root), monitor],
+            )
+            .map_err(db_err)?;
+        Ok(())
     }
 
     pub fn clear(&self, root: Option<&Path>) -> Result<(), Error> {

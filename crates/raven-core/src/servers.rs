@@ -207,14 +207,25 @@ impl Session {
             .config
             .monitors
             .iter()
-            .map(|c| MonitorState {
-                config: c.clone(),
-                running: servers.monitors.contains_key(&c.name),
-                results: servers
-                    .monitor_results
-                    .get(&c.name)
-                    .map(|r| r.iter().cloned().collect())
-                    .unwrap_or_default(),
+            .map(|c| {
+                // Com histórico, as rodadas vêm do banco (sobrevivem ao app fechar).
+                let stored = self.history.lock().unwrap().as_ref().and_then(|h| {
+                    h.monitor_runs(Some(&ws.root), &c.name, crate::monitor::SHOWN)
+                        .ok()
+                });
+                let results = stored.unwrap_or_else(|| {
+                    servers
+                        .monitor_results
+                        .get(&c.name)
+                        .map(|r| r.iter().cloned().collect())
+                        .unwrap_or_default()
+                });
+                MonitorState {
+                    config: c.clone(),
+                    running: servers.monitors.contains_key(&c.name),
+                    stats: crate::monitor::stats(&results),
+                    results,
+                }
             })
             .collect())
     }
@@ -251,6 +262,10 @@ impl Session {
             return Err(Error::NotFound(format!("monitor {name}")));
         }
         self.servers.lock().unwrap().monitor_results.remove(name);
+        let root = self.info().map(|i| i.root);
+        if let (Some(h), Some(root)) = (self.history.lock().unwrap().as_ref(), root) {
+            let _ = h.delete_monitor_runs(Some(&root), name);
+        }
         self.restart_monitors();
         Ok(())
     }
@@ -286,6 +301,16 @@ impl Session {
                     duration_ms: r.duration_ms,
                     summary,
                     error: None,
+                    timings: r
+                        .items
+                        .iter()
+                        .map(|i| crate::monitor::RequestTiming {
+                            path: i.path.clone(),
+                            name: i.name.clone(),
+                            elapsed_ms: i.elapsed_ms,
+                            passed: i.passed,
+                        })
+                        .collect(),
                 }
             }
             Err(e) => MonitorResult {
@@ -298,8 +323,14 @@ impl Session {
                 duration_ms: 0,
                 summary: Some(e.to_string()),
                 error: Some(e.to_string()),
+                timings: Vec::new(),
             },
         };
+        let root = self.info().map(|i| i.root);
+        if let (Some(h), Some(root)) = (self.history.lock().unwrap().as_ref(), root) {
+            // Histórico é auxiliar: erro ao gravar não para o monitor.
+            let _ = h.record_monitor(Some(&root), &result);
+        }
         {
             let mut s = self.servers.lock().unwrap();
             let list = s.monitor_results.entry(cfg.name.clone()).or_default();
@@ -471,6 +502,55 @@ mod tests {
         );
         s.stop_webhook();
         assert!(!s.webhook_status().running);
+    }
+
+    #[tokio::test]
+    async fn rodadas_do_monitor_ficam_no_banco() {
+        let s = session();
+        let db = crate::testutil::tempdir("mon").join("h.db");
+        s.enable_history(&db).unwrap();
+        let base = echo_server().await;
+        s.create_request(
+            "",
+            &Request {
+                name: "Saúde".into(),
+                url: format!("{base}/status/200"),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        s.save_monitor(MonitorConfig {
+            name: "saude".into(),
+            target: "".into(),
+            environment: None,
+            interval_secs: 3600,
+            enabled: false,
+        })
+        .unwrap();
+        for _ in 0..3 {
+            s.run_monitor("saude").await.unwrap();
+        }
+        let m = &s.monitors().unwrap()[0];
+        assert_eq!(m.results.len(), 3);
+        assert_eq!(m.results[0].timings[0].name, "Saúde");
+        assert_eq!((m.stats.runs, m.stats.uptime), (3, 100.0));
+        assert_eq!(m.stats.requests[0].runs, 3);
+        // Sem a memória (app reaberto), continuam lá.
+        s.servers.lock().unwrap().monitor_results.clear();
+        assert_eq!(s.monitors().unwrap()[0].results.len(), 3);
+        s.delete_monitor("saude").unwrap();
+        s.save_monitor(MonitorConfig {
+            name: "saude".into(),
+            target: "".into(),
+            environment: None,
+            interval_secs: 3600,
+            enabled: false,
+        })
+        .unwrap();
+        assert!(
+            s.monitors().unwrap()[0].results.is_empty(),
+            "apagar limpa as rodadas"
+        );
     }
 
     #[tokio::test]

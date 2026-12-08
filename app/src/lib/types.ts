@@ -256,12 +256,23 @@ export interface MonitorResult {
   duration_ms: number;
   summary: string | null;
   error: string | null;
+  timings?: { path: string; name: string; elapsed_ms: number | null; passed: boolean }[];
+}
+
+export interface MonitorStats {
+  runs: number;
+  uptime: number;
+  avg_ms: number;
+  p50_ms: number;
+  p95_ms: number;
+  requests: { path: string; name: string; runs: number; failures: number; avg_ms: number; p95_ms: number }[];
 }
 
 export interface MonitorState {
   config: MonitorConfig;
   running: boolean;
   results: MonitorResult[];
+  stats: MonitorStats;
 }
 
 export type GitFileState = "modified" | "added" | "deleted" | "renamed" | "untracked";

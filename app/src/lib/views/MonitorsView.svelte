@@ -1,10 +1,29 @@
 <script lang="ts">
   import EmptyState from "$lib/components/EmptyState.svelte";
   import Icon from "$lib/components/Icon.svelte";
+  import MonitorChart from "$lib/components/MonitorChart.svelte";
   import { store } from "$lib/store.svelte";
   import { api } from "$lib/api";
   import { formatDateTime, formatTime } from "$lib/format";
-  import type { MonitorConfig } from "$lib/types";
+  import type { MonitorConfig, MonitorResult } from "$lib/types";
+
+  /** Tempos de uma requisição, do mais antigo ao mais novo (para a linha). */
+  function series(results: MonitorResult[], path: string): number[] {
+    const out: number[] = [];
+    for (let i = results.length - 1; i >= 0; i--) {
+      const t = results[i].timings?.find((x) => x.path === path);
+      if (t?.elapsed_ms != null) out.push(t.elapsed_ms);
+    }
+    return out;
+  }
+
+  function spark(v: number[], w = 90, h = 20): string {
+    if (v.length < 2) return "";
+    const max = Math.max(...v, 1);
+    return v.map((n, i) => `${((i / (v.length - 1)) * w).toFixed(1)},${(h - 1 - (n / max) * (h - 2)).toFixed(1)}`).join(" ");
+  }
+
+  let showRuns = $state<Record<string, boolean>>({});
 
   let form = $state<MonitorConfig>({ name: "", target: "", environment: null, interval_secs: 300, enabled: true });
   let editing = $state(false);
@@ -97,8 +116,37 @@
           <button class="btn danger-text" onclick={() => remove(m.config.name)}>Apagar</button>
         </div>
         {#if m.results.length}
+          {@const st = m.stats}
+          <div class="tiles" data-testid="monitor-stats-{m.config.name}">
+            <div class="tile"><span class="k">Uptime</span><span class="v">{#if st.uptime < 99}<span class="warn" title="Abaixo de 99%"><Icon name="warning" size={16} /></span>{/if}{st.uptime}%</span><span class="s">{st.runs} rodadas</span></div>
+            <div class="tile"><span class="k">Mediana</span><span class="v">{formatTime(st.p50_ms)}</span><span class="s">p50</span></div>
+            <div class="tile"><span class="k">p95</span><span class="v">{formatTime(st.p95_ms)}</span><span class="s">95% abaixo disso</span></div>
+            <div class="tile"><span class="k">Média</span><span class="v">{formatTime(st.avg_ms)}</span><span class="s">por rodada</span></div>
+          </div>
+          <MonitorChart results={m.results} p95={st.p95_ms} />
+          {#if st.requests.length}
+            <table class="reqs">
+              <thead><tr><th>Requisição</th><th>Tempo</th><th class="n">Média</th><th class="n">p95</th><th class="n">Falhas</th></tr></thead>
+              <tbody>
+                {#each st.requests as q (q.path)}
+                  {@const pts = spark(series(m.results, q.path))}
+                  <tr>
+                    <td><button class="link" onclick={() => store.openRequest(q.path, false)}>{q.name}</button></td>
+                    <td>{#if pts}<svg width="90" height="20" aria-hidden="true"><polyline points={pts} class="spark" /></svg>{/if}</td>
+                    <td class="n">{formatTime(q.avg_ms)}</td>
+                    <td class="n">{formatTime(q.p95_ms)}</td>
+                    <td class="n">{#if q.failures}<span class="bad"><Icon name="x" size={11} /></span>{/if}{q.failures}<span class="muted"> / {q.runs}</span></td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          {/if}
+          <button class="link more" onclick={() => (showRuns[m.config.name] = !showRuns[m.config.name])}>
+            {showRuns[m.config.name] ? "Esconder rodadas" : `Ver rodadas (${m.results.length})`}
+          </button>
+          {#if showRuns[m.config.name]}
           <ul class="results">
-            {#each m.results.slice(0, 8) as r, i (i)}
+            {#each m.results.slice(0, 50) as r, i (i)}
               <li class:fail={!r.passed}>
                 <span><Icon name={r.passed ? "check" : "x"} size={14} /></span>
                 <span class="muted">{formatDateTime(r.ts)}</span>
@@ -107,6 +155,7 @@
               </li>
             {/each}
           </ul>
+          {/if}
         {:else}
           <p class="muted small">Ainda não rodou.</p>
         {/if}
@@ -204,6 +253,106 @@
 
   .results li.fail {
     color: var(--danger);
+  }
+
+  .tiles {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 12px;
+  }
+
+  .tile {
+    display: flex;
+    flex-direction: column;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg);
+  }
+
+  .tile .k {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+  }
+
+  .tile .v {
+    font-size: 20px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tile .s {
+    font-size: 11.5px;
+    color: var(--faint);
+  }
+
+  .bad {
+    color: var(--danger);
+    margin-right: 3px;
+  }
+
+  .warn {
+    color: var(--warn);
+    margin-right: 6px;
+    display: inline-flex;
+    vertical-align: -1px;
+  }
+
+  .reqs {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 10px;
+    font-size: 12.5px;
+  }
+
+  .reqs th {
+    text-align: left;
+    font-weight: 600;
+    font-size: 11px;
+    color: var(--muted);
+    padding: 4px 6px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .reqs td {
+    padding: 3px 6px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .reqs .n {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .spark {
+    fill: none;
+    stroke: var(--muted);
+    stroke-width: 1.5;
+    stroke-linejoin: round;
+  }
+
+  .link {
+    background: none;
+    border: 0;
+    padding: 0;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+    text-align: left;
+  }
+
+  .link:hover {
+    color: var(--accent);
+  }
+
+  .more {
+    margin-top: 10px;
+    font-size: 12.5px;
+    color: var(--muted);
   }
 
   .summary {

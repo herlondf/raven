@@ -450,7 +450,7 @@ pub fn list() -> Vec<Value> {
         tool(
             "list_monitors",
             "Listar monitors",
-            "Monitors do workspace e últimos resultados.",
+            "Monitors do workspace: as 5 últimas rodadas e estatísticas das guardadas (uptime %, tempo médio, p50, p95 e, por requisição, falhas e p95, pior primeiro).",
             json!({}),
             &[],
         ),
@@ -940,7 +940,17 @@ pub async fn call(session: &Arc<Session>, name: &str, args: Value) -> R {
             let events: Vec<_> = s.webhook_events().into_iter().take(limit).collect();
             Ok(json!({ "status": s.webhook_status(), "events": events }))
         }
-        "list_monitors" => Ok(json!({ "monitors": s.monitors()? })),
+        "list_monitors" => {
+            // Estatísticas inteiras; das rodadas, só as últimas (e sem os tempos por requisição).
+            let mut ms = s.monitors()?;
+            for m in &mut ms {
+                m.results.truncate(5);
+                for r in &mut m.results {
+                    r.timings.clear();
+                }
+            }
+            Ok(json!({ "monitors": ms }))
+        }
         "save_monitor" => {
             let cfg = MonitorConfig {
                 name: need(&args, "name")?.into(),
