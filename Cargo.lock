@@ -3149,7 +3149,7 @@ dependencies = [
 
 [[package]]
 name = "raven"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "raven-core",
  "raven-mcp",
@@ -3164,7 +3164,7 @@ dependencies = [
 
 [[package]]
 name = "raven-cli"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "clap",
  "raven-core",
@@ -3174,7 +3174,7 @@ dependencies = [
 
 [[package]]
 name = "raven-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "indexmap 2.14.2",
@@ -3191,7 +3191,7 @@ dependencies = [
 
 [[package]]
 name = "raven-mcp"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "getrandom 0.3.4",
