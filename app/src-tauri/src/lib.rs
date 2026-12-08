@@ -376,6 +376,20 @@ fn parse_curl(curl: String) -> CmdResult<Request> {
     raven_core::curl::parse(&curl).map_err(err)
 }
 
+/// Introspecção GraphQL: devolve o `data` (com `__schema`).
+#[tauri::command]
+async fn graphql_schema(
+    state: State<'_, AppState>,
+    path: Option<String>,
+    request: Request,
+) -> CmdResult<serde_json::Value> {
+    state
+        .session
+        .graphql_schema(path.as_deref(), request)
+        .await
+        .map_err(err)
+}
+
 /// Código que faz a requisição, com ambiente, pasta e auth.
 #[tauri::command]
 async fn generate_code(
@@ -723,6 +737,7 @@ pub fn run() {
             send_request,
             run_collection,
             load_run_data,
+            graphql_schema,
             export_run,
             mock_status,
             start_mock,

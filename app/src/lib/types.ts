@@ -7,6 +7,7 @@ export interface Body {
   text?: string;
   form?: Record<string, string>;
   multipart?: Record<string, PartValue>;
+  graphql?: { query: string; variables?: string; operation_name?: string };
 }
 
 export interface Scripts {
@@ -309,7 +310,7 @@ export interface Row {
   value: string;
 }
 
-export type BodyMode = "none" | "json" | "text" | "form" | "multipart";
+export type BodyMode = "none" | "json" | "text" | "form" | "multipart" | "graphql";
 
 export const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
 

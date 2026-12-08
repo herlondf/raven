@@ -72,6 +72,13 @@ pub async fn echo_server() -> String {
                     static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
                     let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                     serde_json::json!({"access_token": format!("tk-{n}"), "expires_in": 3600, "got": body})
+                } else if path == "/graphql" && body.contains("__schema") {
+                    // Introspecção mínima.
+                    serde_json::json!({"data": {"__schema": {"queryType": {"name": "Query"}, "types": [
+                        {"kind": "OBJECT", "name": "Query", "interfaces": [], "fields": [
+                            {"name": "ping", "args": [], "type": {"kind": "SCALAR", "name": "String"}}
+                        ]}
+                    ]}}})
                 } else {
                     serde_json::json!({"method": method, "path": path, "headers": headers, "body": body})
                 }

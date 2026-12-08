@@ -6,6 +6,7 @@
   import ResponseView from "./ResponseView.svelte";
   import SplitPane from "./SplitPane.svelte";
   import VarInput from "./VarInput.svelte";
+  import GraphqlBody from "./GraphqlBody.svelte";
   import { store, isDirty, fillTab, toRequest, type Tab } from "$lib/store.svelte";
   import { ui } from "$lib/ui.svelte";
   import { api, pickAnyFile } from "$lib/api";
@@ -13,7 +14,7 @@
   import { METHODS, type Auth, type BodyMode, type Row } from "$lib/types";
   import { parseQuery, pathParams, withQuery } from "$lib/query";
   import AuthEditor from "./AuthEditor.svelte";
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
 
   let { tab }: { tab: Tab } = $props();
 
@@ -136,7 +137,28 @@
     ["text", "Texto"],
     ["form", "Form"],
     ["multipart", "Multipart"],
+    ["graphql", "GraphQL"],
   ];
+
+  let sectionEl = $state<HTMLElement | null>(null);
+  // Paleta: "Ir para: Corpo" etc.
+  $effect(() => {
+    const on = async (e: Event) => {
+      section = (e as CustomEvent<Section>).detail;
+      // Foco no primeiro campo da seção, para seguir no teclado.
+      await tick();
+      const all = sectionEl?.querySelectorAll<HTMLElement>("button, input, select, textarea, [contenteditable=true]") ?? [];
+      [...all].find((el) => !el.closest("[role=tablist]"))?.focus();
+    };
+    window.addEventListener("raven:section", on);
+    return () => window.removeEventListener("raven:section", on);
+  });
+
+  function setBodyMode(m: BodyMode) {
+    tab.bodyMode = m;
+    // GraphQL é sempre POST (a não ser que já tenham escolhido outro).
+    if (m === "graphql" && tab.method === "GET") tab.method = "POST";
+  }
 
   $effect(() => {
     // Sempre uma linha vazia no fim do multipart.
@@ -240,7 +262,7 @@
 
   <SplitPane vertical={ui.layout === "rows"} bind:ratio={ui.split}>
     {#snippet first()}
-    <section class="request">
+    <section class="request" bind:this={sectionEl}>
       <div class="tabs" role="tablist">
         <button role="tab" aria-selected={section === "params"} onclick={() => (section = "params")} data-testid="tab-params">
           Params{#if paramCount}<span class="count">{paramCount}</span>{/if}
@@ -322,7 +344,7 @@
           <div class="bar">
             <div class="segmented" role="radiogroup" aria-label="Tipo do corpo">
               {#each BODY_MODES as [value, label] (value)}
-                <button type="button" role="radio" aria-checked={tab.bodyMode === value} onclick={() => (tab.bodyMode = value)} data-testid="body-mode-{value}">{label}</button>
+                <button type="button" role="radio" aria-checked={tab.bodyMode === value} onclick={() => setBodyMode(value)} data-testid="body-mode-{value}">{label}</button>
               {/each}
             </div>
             {#if tab.bodyMode === "json"}
@@ -337,6 +359,8 @@
             {/key}
           {:else if tab.bodyMode === "form"}
             <KeyValueEditor bind:rows={tab.form} testid="form" />
+          {:else if tab.bodyMode === "graphql"}
+            <GraphqlBody {tab} />
           {:else}
             <div class="parts" data-testid="multipart">
               {#each tab.multipart as part, i (i)}

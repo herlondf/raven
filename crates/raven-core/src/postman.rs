@@ -319,6 +319,17 @@ fn convert_body(
         return None;
     }
     match b.get("mode").and_then(Value::as_str)? {
+        "graphql" => {
+            let g = b.get("graphql")?;
+            Some(Body {
+                graphql: Some(crate::GraphQl {
+                    query: value_str(g.get("query")),
+                    variables: value_str(g.get("variables")),
+                    operation_name: None,
+                }),
+                ..Default::default()
+            })
+        }
         "raw" => {
             let raw = b
                 .get("raw")
@@ -404,26 +415,6 @@ fn convert_body(
             }
             Some(Body {
                 multipart: Some(parts),
-                ..Default::default()
-            })
-        }
-        "graphql" => {
-            let q = b.get("graphql").cloned().unwrap_or(Value::Null);
-            let query = q.get("query").and_then(Value::as_str).unwrap_or("");
-            let variables = q
-                .get("variables")
-                .and_then(Value::as_str)
-                .and_then(|s| serde_json::from_str::<Value>(s).ok())
-                .unwrap_or(Value::Object(Default::default()));
-            rep.warnings.push(format!(
-                "{trail}: corpo GraphQL convertido para JSON ({{query, variables}})"
-            ));
-            let body = serde_json::to_string_pretty(
-                &serde_json::json!({ "query": query, "variables": variables }),
-            )
-            .ok()?;
-            Some(Body {
-                json: Some(body),
                 ..Default::default()
             })
         }

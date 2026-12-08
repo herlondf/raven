@@ -79,9 +79,17 @@ fn request_schema() -> Value {
             "headers": { "type": "object", "additionalProperties": { "type": "string" } },
             "body": {
                 "type": "object",
-                "description": "Só um campo: json (texto), text, form (objeto) ou multipart (objeto; arquivo = {file: caminho}).",
+                "description": "Só um campo: json (texto), text, form (objeto), multipart (objeto; arquivo = {file: caminho}) ou graphql ({query, variables (JSON em texto)}).",
                 "properties": {
                     "json": { "type": "string" },
+                    "graphql": {
+                        "type": "object",
+                        "properties": {
+                            "query": { "type": "string" },
+                            "variables": { "type": "string", "description": "JSON; aceita {{variaveis}}" },
+                            "operation_name": { "type": "string" }
+                        }
+                    },
                     "text": { "type": "string" },
                     "form": { "type": "object", "additionalProperties": { "type": "string" } },
                     "multipart": { "type": "object" }
@@ -158,6 +166,13 @@ pub fn list() -> Vec<Value> {
             "Altera campos de uma requisição salva e abre na tela. Só os campos enviados mudam; headers é substituído inteiro.",
             json!({ "path": path, "changes": request_schema() }),
             &["path", "changes"],
+        ),
+        tool(
+            "graphql_schema",
+            "Schema GraphQL",
+            "Busca o schema de um endpoint GraphQL por introspecção (com headers, auth e ambiente da requisição) e devolve em SDL. Passe path de uma requisição salva ou url.",
+            json!({ "path": path, "url": s("URL do endpoint, se não houver path (aceita {{variaveis}})") }),
+            &[],
         ),
         tool(
             "cookies",
@@ -502,6 +517,19 @@ pub async fn call(session: &Arc<Session>, name: &str, args: Value) -> R {
             let path = s.create_request(str_arg(&args, "folder").unwrap_or(""), &req)?;
             s.open_request(&path)?;
             Ok(json!({ "path": path, "request": req }))
+        }
+        "graphql_schema" => {
+            let path = str_arg(&args, "path");
+            let req = match (path, str_arg(&args, "url")) {
+                (Some(p), _) => s.read_request(p)?,
+                (None, Some(u)) => Request {
+                    url: u.into(),
+                    ..Default::default()
+                },
+                _ => return Err(CallError::Failed("passe path ou url".into())),
+            };
+            let data = s.graphql_schema(path, req).await?;
+            Ok(json!({ "sdl": raven_core::graphql::sdl(&data) }))
         }
         "generate_code" => {
             let path = need(&args, "path")?;

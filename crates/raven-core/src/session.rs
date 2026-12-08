@@ -201,6 +201,7 @@ impl Session {
         lang: &str,
     ) -> Result<String, Error> {
         req.url = crate::model::apply_path_params(&req.url, &req.path_params);
+        req.graphql_as_json();
         let ws = self.workspace().ok();
         let inherited = match (&ws, path) {
             (Some(ws), Some(p)) => ws.inherited(p)?,
@@ -730,6 +731,7 @@ impl Session {
         out: &mut SendOutcome,
     ) -> Result<(), Error> {
         req.url = crate::model::apply_path_params(&req.url, &req.path_params);
+        req.graphql_as_json();
         let ws = self.workspace().ok();
         let inherited = match (&ws, path) {
             (Some(ws), Some(p)) => ws.inherited(p)?,
@@ -995,6 +997,46 @@ impl Session {
     /// Runner com dados, iterações e atraso (ver [`RunOptions`]).
     pub async fn run_with(&self, target: &str, opts: &RunOptions) -> Result<RunReport, Error> {
         self.run_inner(target, opts, true).await
+    }
+
+    /// Schema GraphQL do endpoint da requisição, por introspecção (com os
+    /// headers, a auth e as variáveis que ela usaria). Devolve o `data`.
+    pub async fn graphql_schema(
+        &self,
+        path: Option<&str>,
+        mut req: Request,
+    ) -> Result<serde_json::Value, Error> {
+        req.method = "POST".into();
+        req.scripts = None;
+        req.body = Some(Body {
+            graphql: Some(crate::GraphQl {
+                query: crate::graphql::INTROSPECTION.into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        let o = self
+            .execute(path, req, self.active_environment(), &HashMap::new())
+            .await;
+        if let Some(e) = o.error {
+            return Err(Error::Other(e));
+        }
+        let res = o
+            .response
+            .ok_or_else(|| Error::Other("sem resposta".into()))?;
+        let v: serde_json::Value = serde_json::from_str(&res.body).map_err(|_| {
+            Error::Other(format!(
+                "a resposta não é JSON (status {}): não parece GraphQL",
+                res.status
+            ))
+        })?;
+        match v.get("data").filter(|d| d.get("__schema").is_some()) {
+            Some(d) => Ok(d.clone()),
+            None => Err(Error::Other(match v.get("errors") {
+                Some(e) => format!("o servidor recusou a introspecção: {e}"),
+                None => format!("status {}: resposta sem __schema", res.status),
+            })),
+        }
     }
 
     /// Último relatório do runner (não conta os monitors).
@@ -1461,6 +1503,42 @@ mod tests {
         let r = s.run_with("", &opts).await.unwrap();
         assert_eq!(r.requests, 2, "parou na primeira falha");
         assert!(!r.passed);
+    }
+
+    #[tokio::test]
+    async fn graphql_vira_json_e_introspeccao() {
+        let (s, _) = session_with_ws();
+        let base = echo_server().await;
+        s.save_environment(&env("dev", &[("id", "7", false)]))
+            .unwrap();
+        s.set_active_environment(Some("dev")).unwrap();
+        let req = Request {
+            method: "POST".into(),
+            url: format!("{base}/graphql"),
+            body: Some(Body {
+                graphql: Some(crate::GraphQl {
+                    query: "query U($id: ID!) { user(id: $id) { nome } }".into(),
+                    variables: r#"{"id": "{{id}}"}"#.into(),
+                    operation_name: None,
+                }),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let o = s.send(None, req.clone()).await;
+        let echo: serde_json::Value = serde_json::from_str(&o.response.unwrap().body).unwrap();
+        let sent: serde_json::Value = serde_json::from_str(echo["body"].as_str().unwrap()).unwrap();
+        assert_eq!(sent["variables"]["id"], "7");
+        assert!(sent["query"].as_str().unwrap().starts_with("query U"));
+        assert_eq!(echo["headers"]["content-type"], "application/json");
+
+        let schema = s.graphql_schema(None, req).await.unwrap();
+        assert!(crate::graphql::sdl(&schema).contains("ping: String"));
+        let bad = Request {
+            url: format!("{base}/eco"),
+            ..Default::default()
+        };
+        assert!(s.graphql_schema(None, bad).await.is_err());
     }
 
     #[tokio::test]

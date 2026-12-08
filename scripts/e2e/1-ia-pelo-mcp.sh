@@ -6,7 +6,7 @@ shot 01-boas-vindas
 rpc '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"e2e","version":"1"}}}' > "$LAST"
 check 'r["result"]["protocolVersion"] == "2025-06-18"' "handshake MCP"
 rpc '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' > "$LAST"
-check 'len(r["result"]["tools"]) >= 37' "lista de ferramentas"
+check 'len(r["result"]["tools"]) >= 38' "lista de ferramentas"
 
 rm -rf /tmp/e2e-demo && mkdir -p /tmp/e2e-demo
 tool create_workspace '{"path":"/tmp/e2e-demo","name":"Loja Demo"}'
@@ -50,6 +50,14 @@ check 'open("/tmp/raven-e2e-junit.xml").read().count("<testsuite ") == r["report
 
 tool send_request '{"request":{"method":"GET","url":"{{base_url}}/users/:id","path_params":{"id":"9"}}}'
 check 'r["sent"]["url"].endswith("/users/9")' "parâmetro :id do caminho trocado"
+
+node scripts/e2e/gql-server.mjs 7721 & GQL_PID=$!
+trap 'kill $GQL_PID 2>/dev/null' EXIT
+sleep 0.5
+tool graphql_schema '{"url":"http://127.0.0.1:7721/graphql"}'
+check '"type Usuario {" in r["sdl"] and "usuario(id: ID!): Usuario" in r["sdl"]' "schema GraphQL por introspecção (SDL)"
+tool send_request '{"request":{"method":"POST","url":"http://127.0.0.1:7721/graphql","body":{"graphql":{"query":"query($id: ID!) { usuario(id: $id) { nome } }","variables":"{\"id\": \"2\"}"}}}}'
+check 'json.loads(r["response"]["body"])["data"]["usuario"]["nome"] == "Bia"' "consulta GraphQL com variáveis"
 
 tool send_request '{"request":{"method":"GET","url":"{{base_url}}/nao-existe"}}'
 check 'r["response"]["status"] == 404' "avulsa 404 no mock"

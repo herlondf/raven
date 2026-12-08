@@ -127,6 +127,46 @@ pub struct Body {
     /// `multipart/form-data`
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub multipart: Option<IndexMap<String, Part>>,
+    /// Operação GraphQL; vai como JSON `{query, variables}`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub graphql: Option<GraphQl>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct GraphQl {
+    #[serde(default)]
+    pub query: String,
+    /// JSON das variáveis (aceita `{{variáveis}}` do Raven).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub variables: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operation_name: Option<String>,
+}
+
+impl Request {
+    /// Troca o corpo GraphQL pelo JSON que vai no fio. Depois disso, scripts,
+    /// variáveis e gerar código tratam como um corpo JSON qualquer.
+    pub fn graphql_as_json(&mut self) {
+        if let Some(b) = &mut self.body
+            && let Some(g) = b.graphql.take()
+        {
+            b.json = Some(crate::graphql::payload(
+                &g.query,
+                &g.variables,
+                g.operation_name.as_deref(),
+            ));
+            if !self
+                .headers
+                .keys()
+                .any(|k| k.eq_ignore_ascii_case("accept"))
+            {
+                self.headers.insert(
+                    "Accept".into(),
+                    "application/graphql-response+json, application/json".into(),
+                );
+            }
+        }
+    }
 }
 
 /// Campo de multipart: texto, ou `{ file: caminho }`.

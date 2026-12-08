@@ -7,6 +7,7 @@ pub mod curl;
 pub mod data;
 mod error;
 pub mod file;
+pub mod graphql;
 pub mod history;
 pub mod http;
 pub mod mock;
@@ -26,7 +27,7 @@ mod testutil;
 
 pub use error::Error;
 pub use model::{
-    ApiKeyIn, Auth, Body, Example, OAuthGrant, Part, Request, RequestOptions, Scripts,
+    ApiKeyIn, Auth, Body, Example, GraphQl, OAuthGrant, Part, Request, RequestOptions, Scripts,
 };
 pub use session::{
     Event, RunItem, RunOptions, RunReport, SendOutcome, Session, VarInfo, WorkspaceInfo,

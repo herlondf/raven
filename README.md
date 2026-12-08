@@ -20,6 +20,8 @@ Proposta completa: [PROPOSTA.md](./PROPOSTA.md).
 - **Testes e runner**: roda uma pasta inteira em ordem e mostra o relatório. Aceita dados (CSV ou
   JSON: cada linha vira uma volta), atraso entre requisições e parar na primeira falha. Exporta
   relatório HTML e JUnit. Também na linha de comando.
+- **GraphQL**: editor de query e variáveis com realce, autocompletar e validação pelo schema
+  (buscado por introspecção, com os headers e a auth da requisição).
 - **Rede e cookies**: proxy, CA própria, timeout e TLS por workspace; timeout, redirecionamento e
   TLS por requisição. Os cookies que os servidores mandam voltam sozinhos, e dá para ver e apagar.
 - **Importar do Postman**: collections v2.x e ambientes. Auth vira header; respostas salvas viram exemplos;
@@ -27,7 +29,7 @@ Proposta completa: [PROPOSTA.md](./PROPOSTA.md).
 - **Mock server**: responde com os exemplos salvos. `{{base_url}}/users/:id` vira a rota `/users/*`.
 - **Webhooks**: recebe qualquer chamada e mostra o que chegou.
 - **Monitors**: rodam uma pasta de tempos em tempos e avisam quando algo falha.
-- **Controle por IA (MCP)**: 37 ferramentas. Tudo que a IA faz aparece na tela.
+- **Controle por IA (MCP)**: 38 ferramentas. Tudo que a IA faz aparece na tela.
 - **Modo gravação**: borra tokens, corpos e caminhos; no Windows liga a porta CDP para o Playwright.
 
 Mock, webhooks, monitors e MCP rodam dentro do app e só escutam em `127.0.0.1`. Fechou o app, param.

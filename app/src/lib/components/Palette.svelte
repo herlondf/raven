@@ -69,6 +69,24 @@
     add("Requisição", "focus-url", "Ir para a URL", () => focusUrl(), "link", "Ctrl+L", !!t);
     add("Requisição", "cancel", "Cancelar o envio", () => t && store.cancel(t), "stop", undefined, !!t?.sending);
     const r = !!t?.outcome?.response;
+    for (const [sec, label, icon] of [
+      ["params", "Params", "list"],
+      ["auth", "Auth", "lock"],
+      ["headers", "Headers", "list"],
+      ["body", "Corpo", "file-text"],
+      ["scripts", "Scripts", "code"],
+      ["examples", "Exemplos", "book"],
+      ["options", "Ajustes da requisição", "settings"],
+    ])
+      add(
+        "Requisição",
+        `section-${sec}`,
+        `Ir para: ${label}`,
+        () => setTimeout(() => window.dispatchEvent(new CustomEvent("raven:section", { detail: sec }))),
+        icon,
+        undefined,
+        !!t && store.view === "requests",
+      );
     add("Resposta", "resp-pretty", "Resposta: formatada", () => responseCmd({ mode: "pretty" }), "code", undefined, r);
     add("Resposta", "resp-tree", "Resposta: árvore do JSON", () => responseCmd({ mode: "tree" }), "tree-structure", undefined, r);
     add("Resposta", "resp-raw", "Resposta: bruta", () => responseCmd({ mode: "raw" }), "file-text", undefined, r);

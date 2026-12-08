@@ -55,6 +55,8 @@ export interface Tab {
   url: string;
   headers: Row[];
   bodyMode: BodyMode;
+  gqlQuery: string;
+  gqlVars: string;
   bodyText: string;
   form: Row[];
   multipart: PartRow[];
@@ -133,6 +135,8 @@ export function toRequest(t: Tab): Request {
   if (t.bodyMode === "json") req.body = { json: t.bodyText };
   else if (t.bodyMode === "text") req.body = { text: t.bodyText };
   else if (t.bodyMode === "form") req.body = { form: recordFrom(t.form) };
+  else if (t.bodyMode === "graphql")
+    req.body = { graphql: t.gqlVars.trim() ? { query: t.gqlQuery, variables: t.gqlVars } : { query: t.gqlQuery } };
   else if (t.bodyMode === "multipart") {
     const parts: Record<string, PartValue> = {};
     for (const p of t.multipart) {
@@ -164,6 +168,7 @@ function tabFrom(path: string | null, req: Request, saved = true): Tab {
   else if (b.text != null) bodyMode = "text";
   else if (b.form != null) bodyMode = "form";
   else if (b.multipart != null) bodyMode = "multipart";
+  else if (b.graphql != null) bodyMode = "graphql";
   const t: Tab = {
     id: newId(),
     path,
@@ -173,6 +178,8 @@ function tabFrom(path: string | null, req: Request, saved = true): Tab {
     headers: rowsFrom(req.headers),
     bodyMode,
     bodyText: b.json ?? b.text ?? "",
+    gqlQuery: b.graphql?.query ?? "",
+    gqlVars: b.graphql?.variables ?? "",
     form: rowsFrom(b.form),
     multipart: Object.entries(b.multipart ?? {}).map(([key, v]) =>
       typeof v === "string" ? { key, value: v, file: false } : { key, value: v.file, file: true },
