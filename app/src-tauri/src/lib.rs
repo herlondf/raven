@@ -341,9 +341,33 @@ async fn send_request(
     r
 }
 
+/// Comando curl para requisição (não salva).
+#[tauri::command]
+fn parse_curl(curl: String) -> CmdResult<Request> {
+    raven_core::curl::parse(&curl).map_err(err)
+}
+
+/// Código que faz a requisição, com ambiente, pasta e auth.
+#[tauri::command]
+async fn generate_code(
+    state: State<'_, AppState>,
+    path: Option<String>,
+    request: Request,
+    lang: String,
+) -> CmdResult<String> {
+    state
+        .session
+        .generate_code(path.as_deref(), request, &lang)
+        .await
+        .map_err(err)
+}
+
 /// Auth que a requisição herdaria das pastas: `{ auth, from }` ou null.
 #[tauri::command]
-fn inherited_auth(state: State<'_, AppState>, path: String) -> CmdResult<Option<serde_json::Value>> {
+fn inherited_auth(
+    state: State<'_, AppState>,
+    path: String,
+) -> CmdResult<Option<serde_json::Value>> {
     let a = state.session.inherited_auth(&path).map_err(err)?;
     Ok(a.map(|(auth, from)| serde_json::json!({ "auth": auth, "from": from })))
 }
@@ -627,6 +651,8 @@ pub fn run() {
             cancel_request,
             save_file,
             inherited_auth,
+            parse_curl,
+            generate_code,
             clear_oauth_tokens,
             variables,
             move_item,

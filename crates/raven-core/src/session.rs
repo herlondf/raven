@@ -163,8 +163,87 @@ pub struct VarInfo {
 }
 
 impl Session {
+    /// Código que faz a requisição (ver `codegen::LANGS`), com o ambiente ativo:
+    /// headers da pasta, variáveis trocadas e auth aplicada. Scripts não rodam;
+    /// no OAuth 2 o token entra como marcador, sem pedir ao servidor.
+    pub async fn generate_code(
+        &self,
+        path: Option<&str>,
+        mut req: Request,
+        lang: &str,
+    ) -> Result<String, Error> {
+        let ws = self.workspace().ok();
+        let inherited = match (&ws, path) {
+            (Some(ws), Some(p)) => ws.inherited(p)?,
+            (Some(ws), None) => crate::workspace::Inherited {
+                variables: ws.config.variables.clone().into_iter().collect(),
+                ..Default::default()
+            },
+            _ => Default::default(),
+        };
+        for (k, v) in inherited.headers.iter().rev() {
+            if !req.headers.keys().any(|h| h.eq_ignore_ascii_case(k)) {
+                req.headers.shift_insert(0, k.clone(), v.clone());
+            }
+        }
+        let mut vars = inherited.variables.clone();
+        if let (Some(ws), Some(env)) = (&ws, self.active_environment()) {
+            vars.extend(ws.environment_vars(&env)?);
+        }
+        vars.extend(self.runtime_vars());
+        if let Ok(text) = serde_json::to_string(&req) {
+            crate::vars::add_dynamic(&mut vars, &text);
+        }
+        let auth = match &req.auth {
+            Some(a) if *a != crate::Auth::Inherit => Some(a.clone()),
+            _ => inherited.auth.as_ref().map(|(a, _)| a.clone()),
+        };
+        match auth {
+            Some(crate::Auth::Oauth2 { .. }) => {
+                if !req
+                    .headers
+                    .keys()
+                    .any(|h| h.eq_ignore_ascii_case("authorization"))
+                {
+                    req.headers
+                        .insert("Authorization".into(), "Bearer <token OAuth 2>".into());
+                }
+            }
+            Some(a) => crate::auth::apply(&self.client, &self.oauth, &a, &mut req, &vars).await?,
+            None => {}
+        }
+        req.auth = None;
+        let r = |s: &str| resolve_vars(s, &vars);
+        req.url = r(req.url.trim());
+        req.headers = req.headers.iter().map(|(k, v)| (r(k), r(v))).collect();
+        if let Some(b) = &mut req.body {
+            for t in [&mut b.json, &mut b.text].into_iter().flatten() {
+                *t = r(t);
+            }
+            if let Some(f) = &mut b.form {
+                *f = f.iter().map(|(k, v)| (r(k), r(v))).collect();
+            }
+            if let Some(m) = &mut b.multipart {
+                *m = m
+                    .iter()
+                    .map(|(k, p)| {
+                        let p = match p {
+                            Part::Text(v) => Part::Text(r(v)),
+                            Part::File { file } => Part::File { file: r(file) },
+                        };
+                        (r(k), p)
+                    })
+                    .collect();
+            }
+        }
+        crate::codegen::generate(&req, lang)
+    }
+
     /// A autenticação que a requisição herdaria das pastas, e de qual pasta vem.
-    pub fn inherited_auth(&self, request_path: &str) -> Result<Option<(crate::Auth, String)>, Error> {
+    pub fn inherited_auth(
+        &self,
+        request_path: &str,
+    ) -> Result<Option<(crate::Auth, String)>, Error> {
         Ok(self.workspace()?.inherited(request_path)?.auth)
     }
 
@@ -1071,6 +1150,42 @@ mod tests {
         s.clear_oauth_tokens();
         let third = s.send_path(&p).await.unwrap();
         assert_ne!(auth_of(&first), auth_of(&third));
+    }
+
+    #[tokio::test]
+    async fn gera_codigo_com_ambiente_pasta_e_auth() {
+        let (s, _) = session_with_ws();
+        s.save_environment(&env(
+            "dev",
+            &[
+                ("base_url", "https://api.x.com", false),
+                ("tok", "abc", true),
+            ],
+        ))
+        .unwrap();
+        s.set_active_environment(Some("dev")).unwrap();
+        let api = s.create_folder("", "api").unwrap();
+        let mut cfg = FolderConfig {
+            auth: Some(crate::Auth::Bearer {
+                token: "{{tok}}".into(),
+            }),
+            ..Default::default()
+        };
+        cfg.headers.insert("X-App".into(), "raven".into());
+        s.save_folder_config(&api, &cfg).unwrap();
+        let req = Request {
+            name: "u".into(),
+            url: "{{base_url}}/u?id={{$uuid}}".into(),
+            ..Default::default()
+        };
+        let p = s.create_request(&api, &req).unwrap();
+        let code = s.generate_code(Some(&p), req, "curl").await.unwrap();
+        assert!(code.starts_with("curl 'https://api.x.com/u?id="), "{code}");
+        assert!(
+            code.contains("-H 'X-App: raven'") && code.contains("-H 'Authorization: Bearer abc'"),
+            "{code}"
+        );
+        assert!(!code.contains("{{"), "{code}");
     }
 
     #[tokio::test]

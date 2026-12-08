@@ -150,6 +150,20 @@ pub fn list() -> Vec<Value> {
             &["path", "changes"],
         ),
         tool(
+            "import_curl",
+            "Importar curl",
+            "Cria uma requisição a partir de um comando curl (como o \"Copy as cURL\" do navegador) e abre na tela.",
+            json!({ "curl": s("O comando curl inteiro"), "folder": s("Pasta onde salvar (\"\" = raiz)"), "name": s("Nome (opcional; padrão: método e caminho)") }),
+            &["curl"],
+        ),
+        tool(
+            "generate_code",
+            "Gerar código",
+            "Gera código que faz a requisição, com o ambiente ativo, headers da pasta e auth aplicados. lang: curl, fetch, python, go ou rust.",
+            json!({ "path": path, "lang": { "type": "string", "enum": ["curl", "fetch", "python", "go", "rust"] } }),
+            &["path", "lang"],
+        ),
+        tool(
             "set_folder_auth",
             "Auth da pasta",
             "Define a autenticação de uma pasta (\"\" = raiz das collections). Vale para as requisições e subpastas que não definem a própria. auth null tira.",
@@ -426,6 +440,23 @@ pub async fn call(session: &Arc<Session>, name: &str, args: Value) -> R {
             s.save_request(path, &req)?;
             s.open_request(path)?;
             Ok(json!({ "path": path, "request": req }))
+        }
+        "import_curl" => {
+            let mut req = raven_core::curl::parse(need(&args, "curl")?)?;
+            if let Some(n) = str_arg(&args, "name").filter(|n| !n.is_empty()) {
+                req.name = n.into();
+            }
+            let path = s.create_request(str_arg(&args, "folder").unwrap_or(""), &req)?;
+            s.open_request(&path)?;
+            Ok(json!({ "path": path, "request": req }))
+        }
+        "generate_code" => {
+            let path = need(&args, "path")?;
+            let req = s.read_request(path)?;
+            let code = s
+                .generate_code(Some(path), req, need(&args, "lang")?)
+                .await?;
+            Ok(json!({ "code": code }))
         }
         "set_folder_auth" => {
             let folder = args.get("folder").and_then(Value::as_str).unwrap_or("");

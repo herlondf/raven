@@ -6,7 +6,7 @@ shot 01-boas-vindas
 rpc '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"e2e","version":"1"}}}' > "$LAST"
 check 'r["result"]["protocolVersion"] == "2025-06-18"' "handshake MCP"
 rpc '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' > "$LAST"
-check 'len(r["result"]["tools"]) >= 33' "lista de ferramentas"
+check 'len(r["result"]["tools"]) >= 35' "lista de ferramentas"
 
 rm -rf /tmp/e2e-demo && mkdir -p /tmp/e2e-demo
 tool create_workspace '{"path":"/tmp/e2e-demo","name":"Loja Demo"}'
@@ -68,3 +68,13 @@ key -M ctrl -k 7 -m ctrl; sleep 1; shot 12-historico
 tool history '{"limit":50}'
 check 'len(r["history"]) >= 6' "histórico gravou os envios"
 key -M ctrl -k 8 -m ctrl; sleep 1; shot 13-ajustes
+
+# Auth herdada da pasta, curl e geração de código.
+tool set_folder_auth '{"folder":"usuarios","auth":{"type":"bearer","token":"{{token_e2e}}"}}'
+tool set_variable '{"environment":"dev","key":"token_e2e","value":"tk-e2e","secret":true}'
+tool import_curl '{"curl":"curl -X PUT \"{{base_url}}/users/9\" -H \"X-Origem: curl\" --data-raw \"{\\\"nome\\\":\\\"Bia\\\"}\"","folder":"usuarios","name":"Atualizar pelo curl"}'
+check 'r["request"]["method"] == "PUT" and "nome" in r["request"]["body"]["json"]' "curl virou requisição"
+tool send_request '{"path":"usuarios/atualizar-pelo-curl.yaml"}'
+check 'r["response"] is not None and r["sent"]["method"] == "PUT"' "requisição do curl enviada"
+tool generate_code '{"path":"usuarios/atualizar-pelo-curl.yaml","lang":"python"}'
+check '"requests.put(" in r["code"] and "Bearer tk-e2e" in r["code"] and "{{" not in r["code"]' "código Python com auth da pasta e variáveis trocadas"

@@ -42,6 +42,9 @@ export const api = {
 
   sendRequest: (path: string | null, request: T.Request, ticket?: string) =>
     invoke<T.SendOutcome>("send_request", { path, request, ticket }),
+  parseCurl: (curl: string) => invoke<T.Request>("parse_curl", { curl }),
+  generateCode: (path: string | null, request: T.Request, lang: string) =>
+    invoke<string>("generate_code", { path, request, lang }),
   inheritedAuth: (path: string) => invoke<{ auth: T.Auth; from: string } | null>("inherited_auth", { path }),
   clearOauthTokens: () => invoke<void>("clear_oauth_tokens"),
   saveFile: (path: string, text: string | null, base64: string | null) =>

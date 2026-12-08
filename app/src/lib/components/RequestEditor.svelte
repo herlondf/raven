@@ -6,7 +6,7 @@
   import ResponseView from "./ResponseView.svelte";
   import SplitPane from "./SplitPane.svelte";
   import VarInput from "./VarInput.svelte";
-  import { store, isDirty, type Tab } from "$lib/store.svelte";
+  import { store, isDirty, fillTab, toRequest, type Tab } from "$lib/store.svelte";
   import { ui } from "$lib/ui.svelte";
   import { api, pickAnyFile } from "$lib/api";
   import { methodColor, parentOf, prettyJson } from "$lib/format";
@@ -35,12 +35,39 @@
   /** Pastas do caminho, para o "breadcrumb". */
   const crumbs = $derived(tab.path ? tab.path.split("/").slice(0, -1) : []);
 
+  async function copyCurl() {
+    const code = await store.attempt(() => api.generateCode(tab.path, toRequest(tab), "curl"));
+    if (code) {
+      await navigator.clipboard.writeText(code);
+      store.toast("ok", "curl copiado");
+    }
+  }
+
+  /** Colar um `curl ...` na URL preenche a requisição inteira. */
+  async function pasteUrl(e: ClipboardEvent) {
+    const text = e.clipboardData?.getData("text/plain")?.trim() ?? "";
+    if (!/^curl(\.exe)?\s/i.test(text)) return;
+    e.preventDefault();
+    try {
+      const req = await api.parseCurl(text);
+      fillTab(tab, req);
+      store.toast("ok", "Requisição montada a partir do curl", {
+        label: "Ver headers",
+        run: () => (section = "headers"),
+      });
+    } catch (err) {
+      store.toast("error", `curl: ${err}`);
+    }
+  }
+
   function moreMenu(e: MouseEvent) {
     const p = tab.path;
     store.openMenu(e, [
       { label: "Duplicar", icon: "duplicate", disabled: !p, run: () => p && store.duplicateItem(p) },
       { label: "Renomear", icon: "pencil", disabled: !p, run: () => p && store.renameItem(p, tab.name) },
       { label: "Rodar testes", icon: "play", disabled: !p, run: () => p && store.runTarget(p) },
+      { label: "Gerar código…", icon: "code", shortcut: "Ctrl+Shift+C", run: () => (store.codeFor = tab.id) },
+      { label: "Copiar como curl", icon: "copy", run: copyCurl },
       { label: "Copiar caminho", icon: "copy", disabled: !p, run: () => p && navigator.clipboard.writeText(p) },
       {
         label: ui.layout === "columns" ? "Resposta embaixo" : "Resposta ao lado",
@@ -181,7 +208,7 @@
         {#each METHODS as m (m)}<option value={m}>{m}</option>{/each}
       </select>
       <div class="url">
-        <VarInput bind:value={tab.url} bind:input={urlInput} placeholder={"{{base_url}}/recurso  ·  digite {{ para variáveis"} ariaLabel="URL" testid="url-input" />
+        <VarInput bind:value={tab.url} bind:input={urlInput} placeholder={"{{base_url}}/recurso  ·  digite {{ para variáveis"} ariaLabel="URL" testid="url-input" onpaste={pasteUrl} />
       </div>
     </div>
     {#if tab.sending}

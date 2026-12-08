@@ -1,6 +1,8 @@
 //! Núcleo do Raven: tudo que não depende de tela.
 
 pub mod auth;
+pub mod codegen;
+pub mod curl;
 mod error;
 pub mod file;
 pub mod history;

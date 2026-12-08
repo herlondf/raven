@@ -127,9 +127,12 @@
 
   .label {
     flex: 1;
+    white-space: nowrap;
   }
 
   .sc {
+    margin-left: 16px;
+    white-space: nowrap;
     font-size: 11px;
     color: var(--faint);
     font-family: var(--mono);

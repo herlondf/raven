@@ -17,6 +17,7 @@
     sensitive = false,
     oninput,
     onkeydown,
+    onpaste,
   }: {
     value?: string;
     placeholder?: string;
@@ -26,6 +27,7 @@
     sensitive?: boolean;
     oninput?: () => void;
     onkeydown?: (e: KeyboardEvent) => void;
+    onpaste?: (e: ClipboardEvent) => void;
   } = $props();
 
   let mirror = $state<HTMLDivElement | null>(null);
@@ -165,6 +167,7 @@
       syncScroll();
     }}
     onkeydown={keydown}
+    {onpaste}
     onkeyup={(e) => (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Home" || e.key === "End") && checkSuggest()}
     onclick={checkSuggest}
     onscroll={syncScroll}

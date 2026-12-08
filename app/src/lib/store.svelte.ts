@@ -175,6 +175,22 @@ function tabFrom(path: string | null, req: Request, saved = true): Tab {
   return t;
 }
 
+/** Troca o conteúdo da aba pelo de `req` (ex.: curl colado). Fica como alteração não salva. */
+export function fillTab(t: Tab, req: Request) {
+  const fresh = tabFrom(t.path, req, false);
+  Object.assign(t, {
+    ...fresh,
+    id: t.id,
+    path: t.path,
+    name: t.path ? t.name : fresh.name,
+    examples: t.examples,
+    saved: t.saved,
+    outcome: t.outcome,
+    sending: t.sending,
+    preview: false,
+  });
+}
+
 function updateTabFrom(t: Tab, req: Request) {
   const fresh = tabFrom(t.path, req);
   Object.assign(t, { ...fresh, id: t.id, outcome: t.outcome, sending: t.sending, fromAi: t.fromAi });
@@ -218,6 +234,8 @@ class Store {
   private varsKey = "";
   /** Paleta aberta: comandos (Ctrl+K) ou requisições (Ctrl+P). */
   palette = $state<"commands" | "requests" | null>(null);
+  /** Aba cujo código está sendo mostrado (diálogo "Gerar código"). */
+  codeFor = $state<string | null>(null);
   /** Filtro da árvore. */
   treeFilter = $state("");
   /** Caminhos de abas fechadas, para Ctrl+Shift+T. */

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import Icon from "$lib/components/Icon.svelte";
+  import CodeDialog from "$lib/components/CodeDialog.svelte";
   import Modal from "$lib/components/Modal.svelte";
   import ContextMenu from "$lib/components/ContextMenu.svelte";
   import Palette from "$lib/components/Palette.svelte";
@@ -84,6 +85,11 @@
       const el = document.querySelector<HTMLInputElement>('[data-testid="url-input"]');
       el?.focus();
       el?.select();
+      e.preventDefault();
+      return;
+    }
+    if (key === "c" && e.shiftKey && store.activeTab) {
+      store.codeFor = store.activeTab.id;
       e.preventDefault();
       return;
     }
@@ -213,6 +219,7 @@
 
 <Modal />
 <Palette />
+<CodeDialog />
 <ContextMenu />
 <Toasts />
 
