@@ -2,7 +2,7 @@
   import Icon from "$lib/components/Icon.svelte";
   import Highlight from "$lib/components/Highlight.svelte";
   import { store } from "$lib/store.svelte";
-  import { api, pickFolder, pickJson } from "$lib/api";
+  import { api, pickFolder, pickImport } from "$lib/api";
   import { baseName } from "$lib/format";
   import { fuzzy } from "$lib/match";
   import { createSample } from "$lib/sample";
@@ -35,12 +35,12 @@
     await newWorkspace("Pasta do novo workspace");
   }
 
-  async function importPostman() {
-    const file = await pickJson("Collection ou ambiente do Postman (.json)");
+  async function importAny() {
+    const file = await pickImport("Importar: Postman, OpenAPI, Insomnia ou HAR");
     if (!file) return;
-    if (!(await newWorkspace("Pasta do workspace que vai receber a importação", baseName(file).replace(/\.(postman_collection|postman_environment)?\.json$/i, "")))) return;
-    const r = await store.attempt(() => api.importPostman(file, ""));
-    if (r) store.toast("ok", `Importado: ${r.requests} requisições em ${r.folders} pastas`);
+    const name = baseName(file).replace(/\.(postman_collection|postman_environment|openapi|swagger)?\.(json|ya?ml|har)$/i, "");
+    if (!(await newWorkspace("Pasta do workspace que vai receber a importação", name))) return;
+    await store.importInto(file);
   }
 
   async function sample() {
@@ -66,7 +66,7 @@
   const actions = [
     { id: "open", icon: "folder-open", title: "Abrir workspace", desc: "Uma pasta com raven.yaml", run: open },
     { id: "create", icon: "folder-plus", title: "Criar workspace", desc: "Collections em YAML, prontas para o git", run: create },
-    { id: "import", icon: "import", title: "Importar do Postman", desc: "Collection v2.1 ou ambiente", run: importPostman },
+    { id: "import", icon: "import", title: "Importar", desc: "Postman, OpenAPI, Insomnia, Bruno, HAR", run: importAny },
     { id: "scratch", icon: "lightning", title: "Requisição avulsa", desc: "Teste rápido, sem salvar nada", run: () => store.newScratch() },
   ];
 </script>

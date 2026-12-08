@@ -32,6 +32,8 @@ export const api = {
   saveFolderConfig: (path: string, config: T.FolderConfig) =>
     invoke<void>("save_folder_config", { path, config }),
   importPostman: (file: string, into: string) => invoke<T.ImportReport>("import_postman", { file, into }),
+  importFile: (file: string, into: string) => invoke<T.ImportReport>("import_file", { file, into }),
+  exportOpenapi: (target: string, file: string) => invoke<string[]>("export_openapi", { target, file }),
   saveExample: (path: string, example: T.Example) => invoke<T.Request>("save_example", { path, example }),
 
   listEnvironments: () => invoke<string[]>("list_environments"),
@@ -94,6 +96,20 @@ export async function pickJson(title: string): Promise<string | null> {
     directory: false,
     title,
     filters: [{ name: "JSON", extensions: ["json"] }],
+  });
+  return typeof picked === "string" ? picked : null;
+}
+
+/** Arquivo para importar (Postman, OpenAPI, Insomnia, HAR). */
+export async function pickImport(title: string): Promise<string | null> {
+  const picked = await open({
+    multiple: false,
+    directory: false,
+    title,
+    filters: [
+      { name: "Postman, OpenAPI, Insomnia, HAR", extensions: ["json", "yaml", "yml", "har"] },
+      { name: "Todos", extensions: ["*"] },
+    ],
   });
   return typeof picked === "string" ? picked : null;
 }

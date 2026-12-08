@@ -152,10 +152,9 @@
   $effect(() => {
     const on = async (e: Event) => {
       section = (e as CustomEvent<Section>).detail;
-      // Foco no primeiro campo da seção, para seguir no teclado.
+      // Foco na aba da seção (Tab entra nela). Não no primeiro botão: pode ser "apagar".
       await tick();
-      const all = sectionEl?.querySelectorAll<HTMLElement>("button, input, select, textarea, [contenteditable=true]") ?? [];
-      [...all].find((el) => !el.closest("[role=tablist]"))?.focus();
+      sectionEl?.querySelector<HTMLElement>('[role=tab][aria-selected="true"]')?.focus();
     };
     window.addEventListener("raven:section", on);
     return () => window.removeEventListener("raven:section", on);

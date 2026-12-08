@@ -2,7 +2,7 @@
   import Icon from "$lib/components/Icon.svelte";
   import TreeItem, { drag } from "./TreeItem.svelte";
   import { store } from "$lib/store.svelte";
-  import { api } from "$lib/api";
+  import { api, pickFolder, pickImport } from "$lib/api";
   import { filterTree, countRequests } from "$lib/match";
 
   const tree = $derived(filterTree(store.tree, store.treeFilter));
@@ -16,6 +16,9 @@
       { label: "Nova requisição", icon: "file-plus", separator: true, run: () => store.createRequestIn("") },
       { label: "Nova pasta", icon: "folder-plus", run: () => store.newFolderIn("") },
       { label: "Rodar todos os testes", icon: "play", run: () => store.runTarget("") },
+      { label: "Importar…", icon: "import", separator: true, run: () => pickImport("Importar: Postman, OpenAPI, Insomnia ou HAR").then((f) => { if (f) store.importInto(f); }) },
+      { label: "Importar pasta do Bruno…", icon: "folder-open", run: () => pickFolder("Pasta da collection do Bruno (com bruno.json)").then((f) => { if (f) store.importInto(f); }) },
+      { label: "Exportar OpenAPI…", icon: "export", run: () => store.exportOpenapi("") },
       { label: "Copiar caminho do workspace", icon: "copy", separator: true, run: () => navigator.clipboard.writeText(store.workspace?.root ?? "") },
     ]);
   }

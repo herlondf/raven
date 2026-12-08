@@ -1,0 +1,80 @@
+openapi: 3.0.3
+info:
+  title: Loja API
+  version: "1.0"
+servers:
+  - url: http://127.0.0.1:7719
+security:
+  - token: []
+paths:
+  /produtos:
+    get:
+      tags: [Produtos]
+      summary: Listar produtos
+      parameters:
+        - { name: limite, in: query, required: true, schema: { type: integer, default: 20 } }
+      responses:
+        "200":
+          description: A lista
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Produto" }
+  /produtos/{id}:
+    get:
+      tags: [Produtos]
+      summary: Buscar produto
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, example: 42 } }
+      responses:
+        "200":
+          description: O produto
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Produto" }
+        "404":
+          description: Não existe
+          content:
+            application/json:
+              example: { erro: produto não encontrado }
+  /pedidos:
+    post:
+      tags: [Pedidos]
+      summary: Criar pedido
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                produto_id: { type: integer, example: 42 }
+                quantidade: { type: integer, example: 2 }
+                email: { type: string, format: email }
+      responses:
+        "201":
+          description: Criado
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: string, format: uuid }
+                  status: { type: string, enum: [novo, pago] }
+  /saude:
+    get:
+      summary: Saúde
+      security: []
+      responses:
+        "200": { description: OK }
+components:
+  securitySchemes:
+    token: { type: http, scheme: bearer }
+  schemas:
+    Produto:
+      type: object
+      properties:
+        id: { type: integer, example: 42 }
+        nome: { type: string, example: Café especial }
+        preco: { type: number, example: 39.9 }
+        tags: { type: array, items: { type: string, example: grãos } }

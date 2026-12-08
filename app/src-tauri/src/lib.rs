@@ -280,6 +280,24 @@ fn import_postman(
     state.session.import_postman(&file, &into).map_err(err)
 }
 
+/// Importa Postman, OpenAPI/Swagger, Insomnia, HAR ou a pasta do Bruno.
+#[tauri::command]
+fn import_file(state: State<'_, AppState>, file: PathBuf, into: String) -> CmdResult<ImportReport> {
+    state.session.import_file(&file, &into).map_err(err)
+}
+
+/// Grava o OpenAPI (YAML) da pasta; devolve os avisos.
+#[tauri::command]
+fn export_openapi(
+    state: State<'_, AppState>,
+    target: String,
+    file: PathBuf,
+) -> CmdResult<Vec<String>> {
+    let (yaml, warnings) = state.session.export_openapi(&target).map_err(err)?;
+    std::fs::write(&file, yaml).map_err(|e| e.to_string())?;
+    Ok(warnings)
+}
+
 #[tauri::command]
 fn save_example(state: State<'_, AppState>, path: String, example: Example) -> CmdResult<Request> {
     state.session.save_example(&path, example).map_err(err)
@@ -767,6 +785,8 @@ pub fn run() {
             folder_config,
             save_folder_config,
             import_postman,
+            import_file,
+            export_openapi,
             save_example,
             list_environments,
             read_environment,

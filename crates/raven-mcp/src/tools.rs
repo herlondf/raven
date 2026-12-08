@@ -339,6 +339,20 @@ pub fn list() -> Vec<Value> {
             &["file"],
         ),
         tool(
+            "import_file",
+            "Importar arquivo",
+            "Importa e descobre o formato sozinho: Postman (collection ou ambiente), OpenAPI 3 / Swagger 2 (JSON ou YAML), Insomnia (v4 ou v5), HAR, ou a pasta de uma collection do Bruno (a que tem bruno.json).",
+            json!({ "file": s("Caminho absoluto do arquivo (ou da pasta do Bruno)"), "into": s("Pasta de destino; \"\" = raiz") }),
+            &["file"],
+        ),
+        tool(
+            "export_openapi",
+            "Exportar OpenAPI",
+            "Gera OpenAPI 3.0 (YAML) de uma pasta (ou de tudo): caminhos, parâmetros, corpos, respostas dos exemplos e auth. Com file, grava; sem, devolve o texto.",
+            json!({ "target": s("Pasta; \"\" = tudo"), "file": s("Caminho absoluto para gravar (.yaml)") }),
+            &[],
+        ),
+        tool(
             "save_example",
             "Salvar exemplo",
             "Guarda uma resposta de exemplo numa requisição (o mock responde com ela).",
@@ -731,6 +745,20 @@ pub async fn call(session: &Arc<Session>, name: &str, args: Value) -> R {
         "import_postman" => {
             let into = str_arg(&args, "into").unwrap_or("");
             Ok(json!({ "report": s.import_postman(&PathBuf::from(need(&args, "file")?), into)? }))
+        }
+        "import_file" => {
+            let into = str_arg(&args, "into").unwrap_or("");
+            Ok(json!({ "report": s.import_file(&PathBuf::from(need(&args, "file")?), into)? }))
+        }
+        "export_openapi" => {
+            let (yaml, warnings) = s.export_openapi(str_arg(&args, "target").unwrap_or(""))?;
+            match str_arg(&args, "file") {
+                Some(f) => {
+                    std::fs::write(f, &yaml).map_err(|e| CallError::Failed(format!("{f}: {e}")))?;
+                    Ok(json!({ "file": f, "bytes": yaml.len(), "warnings": warnings }))
+                }
+                None => Ok(json!({ "openapi": yaml, "warnings": warnings })),
+            }
         }
         "save_example" => {
             let path = need(&args, "path")?;

@@ -668,6 +668,67 @@ impl Session {
         Ok(rep)
     }
 
+    /// Importa de qualquer formato conhecido (Postman, OpenAPI/Swagger,
+    /// Insomnia, HAR, ou a pasta de uma collection do Bruno).
+    pub fn import_file(
+        &self,
+        file: &Path,
+        into: &str,
+    ) -> Result<crate::postman::ImportReport, Error> {
+        let ws = self.workspace()?;
+        let rep = crate::import::import_path(&ws, file, into)?;
+        if rep.kind == "environment" {
+            self.emit(Event::EnvironmentsChanged {
+                name: Some(rep.target.clone()),
+            });
+        } else {
+            self.emit(Event::TreeChanged);
+            self.emit(Event::EnvironmentsChanged { name: None });
+        }
+        Ok(rep)
+    }
+
+    /// OpenAPI 3 (YAML) de uma pasta (ou tudo). Devolve o texto e os avisos.
+    pub fn export_openapi(&self, target: &str) -> Result<(String, Vec<String>), Error> {
+        let ws = self.workspace()?;
+        let mut reqs = Vec::new();
+        for p in ws.requests_in(target)? {
+            let mut r = ws.read_request(&p)?;
+            if crate::stream::Kind::of(&r.method, &r.url).is_some() {
+                continue;
+            }
+            // Auth herdada da pasta também descreve a operação.
+            if r.auth.is_none()
+                && let Some((a, _)) = ws.inherited(&p)?.auth
+            {
+                r.auth = Some(a);
+            }
+            let rel = p.strip_prefix(target).unwrap_or(&p).trim_start_matches('/');
+            reqs.push((rel.to_string(), r));
+        }
+        // Servidor: base_url como ficaria no ambiente ativo.
+        let mut vars: HashMap<String, String> = match ws.inherited(target) {
+            Ok(i) => i.variables,
+            Err(_) => ws.config.variables.clone().into_iter().collect(),
+        };
+        if let Some(env) = self.active_environment() {
+            vars.extend(ws.environment_vars(&env)?);
+        }
+        let server = vars
+            .get("base_url")
+            .map(|b| resolve_vars(b, &vars))
+            .unwrap_or_default();
+        let title = if target.is_empty() {
+            ws.config.name.clone()
+        } else {
+            ws.folder_config(target)
+                .ok()
+                .and_then(|c| c.name)
+                .unwrap_or_else(|| target.rsplit('/').next().unwrap_or(target).to_string())
+        };
+        Ok(crate::openapi::export(&title, &server, &reqs))
+    }
+
     /// Guarda uma resposta como exemplo da requisição (o mock usa).
     pub fn save_example(&self, path: &str, example: crate::Example) -> Result<Request, Error> {
         let ws = self.workspace()?;

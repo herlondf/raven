@@ -54,12 +54,24 @@ enum Cmd {
         #[arg(short, long)]
         env: Option<String>,
     },
-    /// Importa um JSON exportado do Postman (collection ou ambiente).
+    /// Importa Postman, OpenAPI/Swagger, Insomnia, HAR ou a pasta do Bruno.
     Import {
         file: PathBuf,
         /// Pasta de destino, relativo a collections/.
         #[arg(long, default_value = "")]
         into: String,
+    },
+    /// Gera OpenAPI 3 (YAML) de uma pasta (ou de tudo).
+    ExportOpenapi {
+        /// Pasta, relativo a collections/. Vazio = tudo.
+        #[arg(default_value = "")]
+        target: String,
+        /// Arquivo de saída (sem ele, escreve na tela).
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+        /// Ambiente para resolver o servidor (base_url).
+        #[arg(short, long)]
+        env: Option<String>,
     },
     /// Cria um workspace novo.
     Init {
@@ -170,7 +182,7 @@ async fn run(cli: Cli) -> Result<ExitCode, raven_core::Error> {
             })
         }
         Cmd::Import { file, into } => {
-            let rep = session.import_postman(&file, &into)?;
+            let rep = session.import_file(&file, &into)?;
             let n = |q: usize, one: &str, many: &str| {
                 format!("{q} {}", if q == 1 { one } else { many })
             };
@@ -193,6 +205,24 @@ async fn run(cli: Cli) -> Result<ExitCode, raven_core::Error> {
             }
             for w in &rep.warnings {
                 println!("  aviso: {w}");
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::ExportOpenapi { target, out, env } => {
+            if env.is_some() {
+                session.set_active_environment(env.as_deref())?;
+            }
+            let (yaml, warnings) = session.export_openapi(&target)?;
+            for w in &warnings {
+                eprintln!("aviso: {w}");
+            }
+            match out {
+                Some(f) => {
+                    std::fs::write(&f, yaml)
+                        .map_err(|e| raven_core::Error::Other(format!("{}: {e}", f.display())))?;
+                    eprintln!("OpenAPI em {}", f.display());
+                }
+                None => print!("{yaml}"),
             }
             Ok(ExitCode::SUCCESS)
         }

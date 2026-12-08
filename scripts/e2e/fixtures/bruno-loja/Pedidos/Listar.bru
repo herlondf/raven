@@ -1,0 +1,15 @@
+meta {
+  name: Listar pedidos
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{base}}/pedidos?status=pago
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}

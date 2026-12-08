@@ -1,6 +1,7 @@
 //! Núcleo do Raven: tudo que não depende de tela.
 
 pub mod auth;
+pub mod bruno;
 pub mod codegen;
 pub mod cookies;
 pub mod curl;
@@ -10,9 +11,11 @@ pub mod file;
 pub mod graphql;
 pub mod history;
 pub mod http;
+pub mod import;
 pub mod mock;
 mod model;
 pub mod monitor;
+pub mod openapi;
 pub mod postman;
 pub mod report;
 pub mod script;

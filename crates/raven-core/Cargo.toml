@@ -10,7 +10,7 @@ reqwest = { version = "0.13", features = ["multipart", "form", "cookies"] }
 tokio = { version = "1", features = ["fs", "net", "time", "sync", "rt", "macros"] }
 url = "2"
 rquickjs = "0.15"
-serde_json = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
 rusqlite = { version = "0.43", features = ["bundled"] }
 axum = "0.8"
 serde = { version = "1", features = ["derive"] }

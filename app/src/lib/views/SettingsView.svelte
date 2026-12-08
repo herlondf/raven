@@ -1,6 +1,6 @@
 <script lang="ts">
   import { store } from "$lib/store.svelte";
-  import { api, pickJson } from "$lib/api";
+  import { api, pickFolder, pickImport } from "$lib/api";
   import type { Cookie, ImportReport, NetworkConfig } from "$lib/types";
   import Icon from "$lib/components/Icon.svelte";
   import { ui, type ThemeChoice } from "$lib/ui.svelte";
@@ -14,7 +14,7 @@
 
   let port = $state(store.mcp?.port ?? 7717);
   let showToken = $state(false);
-  let report = $state<ImportReport | null>(null);
+  const report = $derived(store.lastImport);
   let copied = $state("");
 
   // Rede e cookies do workspace.
@@ -87,13 +87,13 @@
   }
 
   async function importFile() {
-    const file = await pickJson("Escolher JSON exportado do Postman");
-    if (!file) return;
-    const r = await store.attempt(() => api.importPostman(file, ""));
-    if (r) {
-      report = r;
-      store.toast("ok", r.kind === "collection" ? `Collection "${r.name}" importada` : `Ambiente "${r.target}" importado`);
-    }
+    const file = await pickImport("Importar: Postman, OpenAPI, Insomnia ou HAR");
+    if (file) await store.importInto(file);
+  }
+
+  async function importBruno() {
+    const dir = await pickFolder("Pasta da collection do Bruno (com bruno.json)");
+    if (dir) await store.importInto(dir);
   }
 </script>
 
@@ -178,13 +178,20 @@
     {/if}
 
     <section class="card">
-      <h3>Importar do Postman</h3>
-      <p class="hint">Collection (v2.1) ou ambiente exportado em JSON. O que não tiver equivalente aparece como aviso.</p>
-      <button class="btn primary" onclick={importFile} data-testid="import-postman">Escolher arquivo…</button>
+      <h3>Importar e exportar</h3>
+      <p class="hint">
+        Postman (collection v2.1 ou ambiente), OpenAPI 3 e Swagger 2 (JSON ou YAML), Insomnia (v4 e v5), HAR do navegador e
+        collections do Bruno. O formato é descoberto sozinho; o que não tiver equivalente aparece como aviso.
+      </p>
+      <div class="row-btns">
+        <button class="btn primary" onclick={importFile} data-testid="import-postman"><Icon name="import" size={14} />Arquivo…</button>
+        <button class="btn" onclick={importBruno} data-testid="import-bruno"><Icon name="folder-open" size={14} />Pasta do Bruno…</button>
+        <button class="btn" onclick={() => store.exportOpenapi("")} data-testid="export-openapi"><Icon name="export" size={14} />Exportar OpenAPI…</button>
+      </div>
       {#if report}
         <div class="report" data-testid="import-report">
           <p>
-            {#if report.kind === "collection"}
+            {#if report.kind !== "environment"}
               <strong>{report.name}</strong> em <code>{report.target}</code>: {report.requests} requisições,
               {report.folders} pastas, {report.variables} variáveis.
             {:else}
@@ -322,6 +329,12 @@
 
   .actions {
     margin-top: 12px;
+  }
+
+  .row-btns {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
   }
 
   .card-head {

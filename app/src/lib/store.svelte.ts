@@ -3,7 +3,7 @@
 
 import { pathParams } from "./query";
 import { listen } from "@tauri-apps/api/event";
-import { api } from "./api";
+import { api, saveDialog } from "./api";
 import { recordFrom, rowsFrom } from "./format";
 import type {
   Auth,
@@ -13,6 +13,7 @@ import type {
   StreamMessage,
   BodyMode,
   Example,
+  ImportReport,
   McpInfo,
   MockHit,
   MockStatus,
@@ -245,6 +246,8 @@ class Store {
   envVersion = $state(0);
   /** Conexões WS/SSE: estado e linha do tempo (fica depois de fechar). */
   streams = $state<Record<string, { info: StreamInfo | null; messages: StreamMessage[] }>>({});
+  /** Relatório da última importação (os Ajustes mostram os avisos). */
+  lastImport = $state<ImportReport | null>(null);
   /** Muda quando os cookies podem ter mudado (envio ou limpeza). */
   cookieVersion = $state(0);
   /** Muda a cada alteração na árvore (arquivos de requisição ou pasta). */
@@ -758,6 +761,42 @@ class Store {
       api.createRequest(folder, { name: "Nova requisição", method: "GET", url: "{{base_url}}/", headers: {} }),
     );
     if (path) await this.openRequest(path);
+  }
+
+  /** Importa um arquivo (ou pasta do Bruno) em `into` e avisa o que veio. */
+  async importInto(file: string, into = ""): Promise<ImportReport | undefined> {
+    const r = await this.attempt(() => api.importFile(file, into));
+    if (!r) return undefined;
+    const fmt: Record<string, string> = {
+      collection: "Postman",
+      environment: "Postman",
+      openapi: "OpenAPI",
+      insomnia: "Insomnia",
+      bruno: "Bruno",
+      har: "HAR",
+    };
+    if (r.kind === "environment") this.toast("ok", `Ambiente "${r.target}" importado: ${r.variables} variáveis`);
+    else
+      this.toast(
+        "ok",
+        `${fmt[r.kind] ?? r.kind}: ${r.requests} requisições em ${r.folders} pastas${r.warnings.length ? ` · ${r.warnings.length} aviso(s) nos Ajustes` : ""}`,
+      );
+    this.lastImport = r;
+    return r;
+  }
+
+  /** Grava o OpenAPI de uma pasta (pergunta onde). */
+  async exportOpenapi(target: string) {
+    const base = (target.split("/").pop() || this.workspace?.name || "api").replace(/[^\w.-]+/g, "-");
+    const file = await saveDialog({
+      title: "Exportar OpenAPI",
+      defaultPath: `${base}.openapi.yaml`,
+      filters: [{ name: "OpenAPI (YAML)", extensions: ["yaml", "yml"] }],
+    });
+    if (!file) return;
+    const warnings = await this.attempt(() => api.exportOpenapi(target, file));
+    if (warnings === undefined) return;
+    this.toast(warnings.length ? "info" : "ok", warnings.length ? `OpenAPI salvo, com avisos: ${warnings.join("; ")}` : `OpenAPI salvo em ${file}`);
   }
 
   async runTarget(target: string, environment: string | null = null, options: RunOptions | null = null, dataFile: string | null = null) {
