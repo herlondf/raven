@@ -10,6 +10,7 @@
   import { search, searchKeymap, highlightSelectionMatches, openSearchPanel } from "@codemirror/search";
   import { javascript } from "@codemirror/lang-javascript";
   import { autocompletion } from "@codemirror/autocomplete";
+  import { i18n } from "$lib/i18n.svelte";
 
   let {
     value = $bindable(""),
@@ -119,7 +120,8 @@
           indentOnInput(),
           syntaxHighlighting(highlight),
           search({ top: true }),
-          EditorState.phrases.of({
+          // Em inglês valem os textos originais do CodeMirror.
+          i18n.lang === "pt" ? EditorState.phrases.of({
             Find: "Buscar",
             Replace: "Trocar",
             next: "próximo",
@@ -135,7 +137,7 @@
             "on line": "na linha",
             "Go to line": "Ir para a linha",
             go: "ir",
-          }),
+          }) : [],
           highlightSelectionMatches(),
           keymap.of([...searchKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab]),
           EditorState.tabSize.of(2),

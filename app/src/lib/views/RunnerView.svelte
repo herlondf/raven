@@ -5,6 +5,7 @@
   import { formatTime, methodColor, statusClass } from "$lib/format";
   import { api, saveDialog } from "$lib/api";
   import { open } from "@tauri-apps/plugin-dialog";
+  import { t } from "$lib/i18n.svelte";
 
   let target = $state("");
   let env = $state<string>("");
@@ -35,8 +36,8 @@
     const p = await open({
       multiple: false,
       directory: false,
-      title: "Dados do runner",
-      filters: [{ name: "CSV ou JSON", extensions: ["csv", "json"] }],
+      title: t("Dados do runner"),
+      filters: [{ name: t("CSV ou JSON"), extensions: ["csv", "json"] }],
     });
     if (typeof p === "string") {
       dataFile = p;
@@ -61,8 +62,8 @@
 
   async function exportAs(format: "junit" | "html") {
     const ext = format === "junit" ? "xml" : "html";
-    const path = await saveDialog({ title: "Salvar relatório", defaultPath: `relatorio-raven.${ext}` });
-    if (path) await store.attempt(() => api.exportRun(path, format), `Relatório salvo em ${path}`);
+    const path = await saveDialog({ title: t("Salvar relatório"), defaultPath: `relatorio-raven.${ext}` });
+    if (path) await store.attempt(() => api.exportRun(path, format), t("Relatório salvo em {path}", { path }));
   }
 
   /** Cabeçalho "Volta N" antes do primeiro item de cada volta. */
@@ -90,66 +91,66 @@
 <div class="view" data-testid="runner-view">
   <header class="view-head">
     <h2>Runner</h2>
-    <select class="field" bind:value={target} aria-label="O que rodar" data-testid="runner-target">
-      <option value="">Tudo</option>
+    <select class="field" bind:value={target} aria-label={t("O que rodar")} data-testid="runner-target">
+      <option value="">{t("Tudo")}</option>
       {#each folders as f (f)}<option value={f}>{f}</option>{/each}
       {#if target && !folders.includes(target)}<option value={target}>{target}</option>{/if}
     </select>
-    <select class="field" bind:value={env} aria-label="Ambiente" data-testid="runner-env">
-      <option value="">Ambiente ativo{store.activeEnv ? ` (${store.activeEnv})` : ""}</option>
+    <select class="field" bind:value={env} aria-label={t("Ambiente")} data-testid="runner-env">
+      <option value="">{t("Ambiente ativo")}{store.activeEnv ? ` (${store.activeEnv})` : ""}</option>
       {#each store.environments as e (e)}<option value={e}>{e}</option>{/each}
     </select>
     <span class="spacer"></span>
     <button class="btn primary" disabled={r.running || !!dataError} onclick={start} data-testid="runner-run">
-      <Icon name="play" size={14} />{r.running ? "Rodando…" : "Rodar"}
+      <Icon name="play" size={14} />{r.running ? t("Rodando…") : t("Rodar")}
     </button>
   </header>
 
   <div class="opts" data-testid="runner-options">
     <div class="opt data">
-      <label for="run-data">Dados</label>
+      <label for="run-data">{t("Dados")}</label>
       <div class="inline">
         <input
           id="run-data"
           class="field mono"
-          placeholder="CSV ou JSON: cada linha vira uma volta"
+          placeholder={t("CSV ou JSON: cada linha vira uma volta")}
           bind:value={dataFile}
           onchange={loadData}
           spellcheck="false"
           data-testid="runner-data"
         />
-        <button class="btn" onclick={pickData}>Escolher…</button>
-        {#if dataFile}<button class="icon" aria-label="Tirar dados" title="Tirar dados" onclick={clearData}><Icon name="x" size={14} /></button>{/if}
+        <button class="btn" onclick={pickData}>{t("Escolher…")}</button>
+        {#if dataFile}<button class="icon" aria-label={t("Tirar dados")} title={t("Tirar dados")} onclick={clearData}><Icon name="x" size={14} /></button>{/if}
       </div>
       {#if dataError}
         <span class="err small">{dataError}</span>
       {:else if dataRows}
-        <span class="muted small" data-testid="runner-data-info">{dataRows.length} linha(s) · {#each columns as c, i (c)}{i ? ", " : ""}<code>{`{{${c}}}`}</code>{/each}</span>
+        <span class="muted small" data-testid="runner-data-info">{t("{n} linha(s)", { n: dataRows.length })} · {#each columns as c, i (c)}{i ? ", " : ""}<code>{`{{${c}}}`}</code>{/each}</span>
       {/if}
     </div>
     <div class="opt">
-      <label for="run-iter">Voltas</label>
-      <input id="run-iter" class="field num" type="number" min="1" bind:value={iterations} disabled={!!dataRows} title={dataRows ? "Com dados, uma volta por linha" : ""} data-testid="runner-iterations" />
+      <label for="run-iter">{t("Voltas")}</label>
+      <input id="run-iter" class="field num" type="number" min="1" bind:value={iterations} disabled={!!dataRows} title={dataRows ? t("Com dados, uma volta por linha") : ""} data-testid="runner-iterations" />
     </div>
     <div class="opt">
-      <label for="run-delay">Atraso</label>
+      <label for="run-delay">{t("Atraso")}</label>
       <div class="inline"><input id="run-delay" class="field num" type="number" min="0" step="100" bind:value={delay} data-testid="runner-delay" /><span class="muted small">ms</span></div>
     </div>
-    <label class="check"><input type="checkbox" bind:checked={bail} data-testid="runner-bail" /> Parar na 1ª falha</label>
+    <label class="check"><input type="checkbox" bind:checked={bail} data-testid="runner-bail" /> {t("Parar na 1ª falha")}</label>
   </div>
 
   <div class="body">
     {#if r.running || r.items.length}
       <div class="summary" data-testid="runner-summary">
         {#if report}
-          <span class="verdict" class:fail={!report.passed}>{report.passed ? "Passou" : "Falhou"}</span>
-          <span>{report.requests} requisições · {report.failed_requests} com falha</span>
-          <span>{report.tests - report.failed_tests}/{report.tests} testes</span>
+          <span class="verdict" class:fail={!report.passed}>{report.passed ? t("Passou") : t("Falhou")}</span>
+          <span>{t("{requests} requisições · {failed} com falha", { requests: report.requests, failed: report.failed_requests })}</span>
+          <span>{t("{passed}/{total} testes", { passed: report.tests - report.failed_tests, total: report.tests })}</span>
           <span>{formatTime(report.duration_ms)}</span>
-          {#if report.iterations > 1}<span>{report.iterations} voltas</span>{/if}
-          {#if report.environment}<span>ambiente {report.environment}</span>{/if}
+          {#if report.iterations > 1}<span>{t("{n} voltas", { n: report.iterations })}</span>{/if}
+          {#if report.environment}<span>{t("ambiente {name}", { name: report.environment })}</span>{/if}
         {:else}
-          <span>Rodando {r.items.length}/{r.total}…</span>
+          <span>{t("Rodando {done}/{total}…", { done: r.items.length, total: r.total })}</span>
         {/if}
         <progress max={r.total || 1} value={r.items.length}></progress>
         {#if report}
@@ -159,7 +160,7 @@
       </div>
       <ul class="items" data-testid="runner-items">
         {#each r.items as item, i (i)}
-          {#if newIteration(i)}<li class="iter">Volta {item.iteration + 1}</li>{/if}
+          {#if newIteration(i)}<li class="iter">{t("Volta {n}", { n: item.iteration + 1 })}</li>{/if}
           <li class:fail={!item.passed} data-testid="runner-item-{i}">
             <button class="row" onclick={() => (expanded[i] = !expanded[i])}>
               <span class="mark"><Icon name={item.passed ? "check" : "x"} size={16} /></span>
@@ -167,26 +168,26 @@
               <span class="name">{item.name}</span>
               <span class="status {statusClass(item.status)}">{item.status ?? "—"}</span>
               <span class="time">{item.elapsed_ms != null ? formatTime(item.elapsed_ms) : ""}</span>
-              <span class="tests">{item.tests.filter((t) => t.passed).length}/{item.tests.length}</span>
+              <span class="tests">{item.tests.filter((x) => x.passed).length}/{item.tests.length}</span>
             </button>
             {#if expanded[i] || !item.passed}
               <div class="detail">
                 {#if item.error}<p class="err mono">{item.error}</p>{/if}
-                {#each item.tests as t, j (j)}
-                  <p class="t" class:fail={!t.passed}>
-                    <Icon name={t.passed ? "check" : "x"} size={13} /> {t.name}{#if !t.passed && t.error}<span class="mono">: {t.error}</span>{/if}
+                {#each item.tests as tt, j (j)}
+                  <p class="t" class:fail={!tt.passed}>
+                    <Icon name={tt.passed ? "check" : "x"} size={13} /> {tt.name}{#if !tt.passed && tt.error}<span class="mono">: {tt.error}</span>{/if}
                   </p>
                 {/each}
-                <button class="link" onclick={() => store.openRequest(item.path)}>Abrir requisição</button>
+                <button class="link" onclick={() => store.openRequest(item.path)}>{t("Abrir requisição")}</button>
               </div>
             {/if}
           </li>
         {/each}
       </ul>
     {:else}
-      <EmptyState icon="runner" title="Rode uma pasta inteira de uma vez">
-        Roda as requisições em ordem, com scripts e testes, e mostra o relatório. Escolha uma pasta e clique em Rodar.
-        No terminal: <code>raven-cli run {target || ""}</code>.
+      <EmptyState icon="runner" title={t("Rode uma pasta inteira de uma vez")}>
+        {t("Roda as requisições em ordem, com scripts e testes, e mostra o relatório. Escolha uma pasta e clique em Rodar.")}
+        {t("No terminal:")} <code>raven-cli run {target || ""}</code>.
       </EmptyState>
     {/if}
   </div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { i18n, t } from "$lib/i18n.svelte";
   import { onMount } from "svelte";
   import Icon from "$lib/components/Icon.svelte";
   import CodeDialog from "$lib/components/CodeDialog.svelte";
@@ -37,6 +38,7 @@
 
   onMount(() => {
     ui.init();
+    document.documentElement.lang = i18n.locale;
     store.init();
     // Commit ou checkout feito no terminal aparece ao voltar para a janela.
     const onFocus = () => store.refreshGit();
@@ -59,20 +61,20 @@
   });
 
   $effect(() => {
-    const t = store.activeTab;
+    const at = store.activeTab;
     const ws = store.workspace?.name;
-    document.title = [t ? `${isDirty(t) ? "• " : ""}${t.name}` : null, ws, "Raven"].filter(Boolean).join(" — ");
+    document.title = [at ? `${isDirty(at) ? "• " : ""}${at.name}` : null, ws, "Raven"].filter(Boolean).join(" — ");
   });
 
   function envMenu(e: MouseEvent) {
     store.openMenu(e, [
-      { label: "Nenhum", icon: store.activeEnv === null ? "check" : undefined, run: () => store.setEnvironment(null) },
+      { label: t("Nenhum"), icon: store.activeEnv === null ? "check" : undefined, run: () => store.setEnvironment(null) },
       ...store.environments.map((name) => ({
         label: name,
         icon: store.activeEnv === name ? "check" : "globe",
         run: () => store.setEnvironment(name),
       })),
-      { label: "Editar ambientes…", icon: "environments", separator: true, run: () => (store.view = "environments") },
+      { label: t("Editar ambientes…"), icon: "environments", separator: true, run: () => (store.view = "environments") },
     ]);
   }
 
@@ -120,13 +122,13 @@
       e.preventDefault();
       return;
     }
-    const t = store.activeTab;
-    if (key === "enter" && t) store.send(t);
-    else if (key === "s" && t) {
-      if (t.path) store.saveTab(t);
+    const at = store.activeTab;
+    if (key === "enter" && at) store.send(at);
+    else if (key === "s" && at) {
+      if (at.path) store.saveTab(at);
       else document.querySelector<HTMLButtonElement>('[data-testid="save-button"]')?.click();
     } else if (key === "t" || key === "n") store.newScratch();
-    else if (key === "w" && t) store.closeTab(t.id);
+    else if (key === "w" && at) store.closeTab(at.id);
     else if (/^[1-8]$/.test(key) && store.workspace) store.view = NAV[Number(key) - 1][0];
     else return;
     e.preventDefault();
@@ -142,13 +144,13 @@
 {:else}
   <div class="app" class:no-ws={!store.workspace}>
     {#if store.workspace}
-      <nav class="rail" aria-label="Seções">
+      <nav class="rail" aria-label={t("Seções")}>
         {#each NAV as [view, icon, label] (view)}
           <button
             class:active={store.view === view || (view === "requests" && (store.view === "folder" || store.view === "docs"))}
             onclick={() => (store.view = view)}
-            title="{label} (Ctrl+{NAV.findIndex((n) => n[0] === view) + 1})"
-            aria-label={label}
+            title="{t(label)} (Ctrl+{NAV.findIndex((n) => n[0] === view) + 1})"
+            aria-label={t(label)}
             data-testid="nav-{view}"
           >
             <Icon name={icon} />
@@ -169,8 +171,8 @@
           {/key}
         {:else}
           <div class="empty-main">
-            <p>Abra uma requisição na lateral ou crie uma nova.</p>
-            <p class="muted"><kbd>Ctrl</kbd> + <kbd>T</kbd> nova avulsa · <kbd>Ctrl</kbd> + <kbd>Enter</kbd> envia · <kbd>Ctrl</kbd> + <kbd>S</kbd> salva</p>
+            <p>{t("Abra uma requisição na lateral ou crie uma nova.")}</p>
+            <p class="muted"><kbd>Ctrl</kbd> + <kbd>T</kbd> {t("nova avulsa")} · <kbd>Ctrl</kbd> + <kbd>Enter</kbd> {t("envia")} · <kbd>Ctrl</kbd> + <kbd>S</kbd> {t("salva")}</p>
           </div>
         {/if}
       {:else if store.view === "environments"}
@@ -196,32 +198,32 @@
 
     <footer class="status" data-testid="statusbar">
       {#if store.workspace}
-        <button class="sb" onclick={envMenu} title="Trocar de ambiente" data-testid="status-env">
+        <button class="sb" onclick={envMenu} title={t("Trocar de ambiente")} data-testid="status-env">
           <Icon name="globe" size={13} />
-          <span class:none={!store.activeEnv}>{store.activeEnv ?? "sem ambiente"}</span>
+          <span class:none={!store.activeEnv}>{store.activeEnv ?? t("sem ambiente")}</span>
           <Icon name="caret-up-down" size={11} />
         </button>
         {#if store.mock?.running}<button class="sb on" onclick={() => (store.view = "mock")} data-testid="status-mock">mock :{store.mock.port}</button>{/if}
         {#if store.webhook?.running}<button class="sb on" onclick={() => (store.view = "webhook")} data-testid="status-webhook">webhook :{store.webhook.port}</button>{/if}
         {#if store.monitors.some((m) => m.running)}
-          <button class="sb on" onclick={() => (store.view = "monitors")}>{store.monitors.filter((m) => m.running).length} monitor(es)</button>
+          <button class="sb on" onclick={() => (store.view = "monitors")}>{t("{n} monitor(es)", { n: store.monitors.filter((m) => m.running).length })}</button>
         {/if}
       {:else}
-        <span class="sb">sem workspace</span>
+        <span class="sb">{t("sem workspace")}</span>
       {/if}
       <span class="spacer"></span>
-      {#if store.aiActivity}<span class="ai" data-testid="status-ai">IA {store.aiActivity.text}</span>{/if}
-      {#if store.recording}<span class="rec" data-testid="status-recording">● gravando</span>{/if}
-      {#if store.mcp?.running}<button class="sb on" onclick={() => (store.view = "settings")} data-testid="status-mcp">MCP ligado</button>{/if}
-      {#if ui.zoom !== 1}<button class="sb" onclick={() => ui.zoomReset()} title="Voltar a 100% (Ctrl+0)">{Math.round(ui.zoom * 100)}%</button>{/if}
+      {#if store.aiActivity}<span class="ai" data-testid="status-ai">{t("IA")} {store.aiActivity.text}</span>{/if}
+      {#if store.recording}<span class="rec" data-testid="status-recording">● {t("gravando")}</span>{/if}
+      {#if store.mcp?.running}<button class="sb on" onclick={() => (store.view = "settings")} data-testid="status-mcp">{t("MCP ligado")}</button>{/if}
+      {#if ui.zoom !== 1}<button class="sb" onclick={() => ui.zoomReset()} title={t("Voltar a 100% (Ctrl+0)")}>{Math.round(ui.zoom * 100)}%</button>{/if}
       <button
         class="sb"
         onclick={() => (ui.theme = ui.resolved === "light" ? "dark" : "light")}
-        title={ui.resolved === "light" ? "Tema escuro" : "Tema claro"}
-        aria-label="Alternar tema"
+        title={ui.resolved === "light" ? t("Tema escuro") : t("Tema claro")}
+        aria-label={t("Alternar tema")}
         data-testid="status-theme"><Icon name={ui.resolved === "light" ? "moon" : "sun"} size={13} /></button
       >
-      <button class="sb" onclick={() => (store.palette = "commands")} title="Comandos (Ctrl+K)" aria-label="Comandos"><Icon name="command" size={13} /></button>
+      <button class="sb" onclick={() => (store.palette = "commands")} title={t("Comandos (Ctrl+K)")} aria-label={t("Comandos")}><Icon name="command" size={13} /></button>
     </footer>
   </div>
 {/if}

@@ -4,6 +4,7 @@
   import EmptyState from "./EmptyState.svelte";
   import { store, type Tab } from "$lib/store.svelte";
   import type { StreamKind, StreamMessage } from "$lib/types";
+  import { t } from "$lib/i18n.svelte";
 
   let { tab, kind }: { tab: Tab; kind: StreamKind } = $props();
 
@@ -89,7 +90,7 @@
 
   async function copy(m: StreamMessage) {
     await navigator.clipboard?.writeText(m.data).catch(() => {});
-    store.toast("ok", "Mensagem copiada");
+    store.toast("ok", t("Mensagem copiada"));
   }
 
   const icons = { in: "arrow-down-left", out: "arrow-up-right", info: "info", error: "warning" } as const;
@@ -99,17 +100,17 @@
 <div class="stream" data-testid="stream-view">
   <div class="head">
     <span class="state" class:on={open} data-testid="stream-state">
-      <span class="dot"></span>{open ? "Conectado" : info ? "Desconectado" : "Não conectado"}
+      <span class="dot"></span>{open ? t("Conectado") : info ? t("Desconectado") : t("Não conectado")}
     </span>
     <span class="chip">{kind === "ws" ? "WebSocket" : "Server-Sent Events"}</span>
     {#if all.length}
-      <span class="chip" title="Recebidas"><Icon name="arrow-down-left" size={12} />{counts.in}</span>
-      {#if kind === "ws"}<span class="chip" title="Enviadas"><Icon name="arrow-up-right" size={12} />{counts.out}</span>{/if}
+      <span class="chip" title={t("Recebidas")}><Icon name="arrow-down-left" size={12} />{counts.in}</span>
+      {#if kind === "ws"}<span class="chip" title={t("Enviadas")}><Icon name="arrow-up-right" size={12} />{counts.out}</span>{/if}
     {/if}
     <span class="spacer"></span>
     {#if all.length}
-      <button class="btn ghost small" onclick={() => (clearedAt = all.at(-1)?.seq ?? 0)} title="Esconde as mensagens até agora" data-testid="stream-clear">
-        <Icon name="trash" size={13} />Limpar
+      <button class="btn ghost small" onclick={() => (clearedAt = all.at(-1)?.seq ?? 0)} title={t("Esconde as mensagens até agora")} data-testid="stream-clear">
+        <Icon name="trash" size={13} />{t("Limpar")}
       </button>
     {/if}
   </div>
@@ -118,9 +119,9 @@
     <div class="filters">
       <div class="search">
         <Icon name="funnel" size={13} />
-        <input class="field mono" placeholder="Filtrar mensagens" bind:value={filter} spellcheck="false" data-testid="stream-filter" />
+        <input class="field mono" placeholder={t("Filtrar mensagens")} bind:value={filter} spellcheck="false" data-testid="stream-filter" />
       </div>
-      <label class="check"><input type="checkbox" bind:checked={hideInfo} /> só mensagens</label>
+      <label class="check"><input type="checkbox" bind:checked={hideInfo} /> {t("só mensagens")}</label>
     </div>
   {/if}
 
@@ -128,24 +129,24 @@
     {#if !all.length}
       <EmptyState icon={kind === "ws" ? "plug" : "broadcast"} title={kind === "ws" ? "WebSocket" : "Server-Sent Events"}>
         {#if kind === "ws"}
-          Clique em Conectar. As mensagens que chegam e as que você manda aparecem aqui, em ordem.
+          {t("Clique em Conectar. As mensagens que chegam e as que você manda aparecem aqui, em ordem.")}
         {:else}
-          Clique em Conectar. Cada evento que o servidor mandar aparece aqui, com o nome do evento.
+          {t("Clique em Conectar. Cada evento que o servidor mandar aparece aqui, com o nome do evento.")}
         {/if}
       </EmptyState>
     {:else if !shown.length}
-      <p class="muted none">Nenhuma mensagem {filter ? "com esse filtro" : "nova"}.</p>
+      <p class="muted none">{filter ? t("Nenhuma mensagem com esse filtro.") : t("Nenhuma mensagem nova.")}</p>
     {:else}
       {#each shown as m (m.seq)}
         <div class="msg {m.dir}" data-testid="stream-msg">
-          <span class="ico" title={labels[m.dir]}><Icon name={icons[m.dir]} size={13} /></span>
+          <span class="ico" title={t(labels[m.dir])}><Icon name={icons[m.dir]} size={13} /></span>
           <span class="ts mono">{time(m.ts)}</span>
           {#if m.event && m.event !== "message"}<span class="ev mono">{m.event}</span>{/if}
           {#if m.dir === "in" || m.dir === "out"}
-            <button class="data mono" class:open={expanded[m.seq]} onclick={() => (expanded[m.seq] = !expanded[m.seq])} title={isJson(m) ? "Clique para formatar" : ""}>
+            <button class="data mono" class:open={expanded[m.seq]} onclick={() => (expanded[m.seq] = !expanded[m.seq])} title={isJson(m) ? t("Clique para formatar") : ""}>
               {#if expanded[m.seq]}<pre>{pretty(m)}</pre>{:else}{m.data}{/if}
             </button>
-            <button class="icon copy" aria-label="Copiar mensagem" title="Copiar" onclick={() => copy(m)}><Icon name="copy" size={13} /></button>
+            <button class="icon copy" aria-label={t("Copiar mensagem")} title={t("Copiar")} onclick={() => copy(m)}><Icon name="copy" size={13} /></button>
           {:else}
             <span class="data note">{m.data}</span>
           {/if}
@@ -159,7 +160,7 @@
       <textarea
         class="field mono"
         rows="3"
-        placeholder={open ? 'Mensagem (texto ou JSON, aceita {{variáveis}}) · Ctrl+Enter manda' : "Conecte para mandar mensagens"}
+        placeholder={open ? t("Mensagem (texto ou JSON, aceita {{variáveis}}) · Ctrl+Enter manda") : t("Conecte para mandar mensagens")}
         bind:value={tab.streamDraft}
         onkeydown={onKey}
         disabled={!open}
@@ -167,7 +168,7 @@
         data-testid="stream-input"
       ></textarea>
       <button class="btn primary" onclick={send} disabled={!open || sending || !tab.streamDraft?.trim()} data-testid="stream-send">
-        <Icon name="send" size={14} />Mandar
+        <Icon name="send" size={14} />{t("Mandar")}
       </button>
     </div>
   {/if}

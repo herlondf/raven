@@ -32,6 +32,7 @@ Proposta completa: [PROPOSTA.md](./PROPOSTA.md).
   rodapé e um painel com o diff do YAML e commit local (push fica com você).
 - **Comparar respostas**: duas do histórico, ou a mesma requisição em dois ambientes. Mostra
   status, tempo, headers diferentes e o diff do corpo (JSON sem contar a ordem das chaves).
+- **Português e inglês**: segue o idioma do sistema ou o escolhido em Ajustes, e troca na hora.
 - **Importar e exportar**: Postman, OpenAPI 3 e Swagger 2 (com corpo e respostas de exemplo tirados
   do schema), Insomnia (v4 e v5), collections do Bruno e HAR do navegador. Exporta OpenAPI 3.
 - **Autenticação**: Bearer, Basic, API key e OAuth 2 (client credentials, password e authorization

@@ -4,6 +4,7 @@
   import CodeEditor from "./CodeEditor.svelte";
   import Icon from "./Icon.svelte";
   import type { Example, ExampleWhen } from "$lib/types";
+  import { t } from "$lib/i18n.svelte";
 
   let { ex, pathNames = [] }: { ex: Example; pathNames?: string[] } = $props();
 
@@ -51,9 +52,9 @@
 
 <div class="ex-edit" data-testid="example-editor">
   <div class="row">
-    <label class="f grow">Nome<input class="field" bind:value={ex.name} spellcheck="false" data-testid="example-name" /></label>
+    <label class="f grow">{t("Nome")}<input class="field" bind:value={ex.name} spellcheck="false" data-testid="example-name" /></label>
     <label class="f">Status<input class="field mono" type="number" min="100" max="599" bind:value={ex.status} data-testid="example-status" /></label>
-    <label class="f">Atraso (ms)
+    <label class="f">{t("Atraso (ms)")}
       <input
         class="field mono"
         type="number"
@@ -70,36 +71,36 @@
     </label>
   </div>
 
-  <h5>Responder quando</h5>
+  <h5>{t("Responder quando")}</h5>
   {#if rules.length}
     <div class="rules">
       {#each rules as r, i (i)}
         <div class="rule">
-          <select class="field" bind:value={r.kind} onchange={sync} aria-label="Onde">
-            {#each KINDS as [k, label] (k)}<option value={k}>{label}</option>{/each}
+          <select class="field" bind:value={r.kind} onchange={sync} aria-label={t("Onde")}>
+            {#each KINDS as [k, label] (k)}<option value={k}>{t(label)}</option>{/each}
           </select>
           {#if r.kind !== "body"}
-            <input class="field mono" bind:value={r.key} oninput={sync} placeholder={r.kind === "params" ? "id" : r.kind === "headers" ? "X-Plano" : "pagina"} list={r.kind === "params" ? "ex-path-names" : undefined} aria-label="Nome" />
+            <input class="field mono" bind:value={r.key} oninput={sync} placeholder={r.kind === "params" ? "id" : r.kind === "headers" ? t("X-Plano") : t("pagina")} list={r.kind === "params" ? "ex-path-names" : undefined} aria-label={t("Nome")} />
             <span class="eq">=</span>
           {/if}
-          <input class="field mono" class:wide={r.kind === "body"} bind:value={r.value} oninput={sync} placeholder={r.kind === "body" ? "texto" : "valor ou *"} aria-label="Valor" data-testid="example-rule-value-{i}" />
-          <button class="icon" onclick={() => remove(i)} aria-label="Tirar regra"><Icon name="x" size={13} /></button>
+          <input class="field mono" class:wide={r.kind === "body"} bind:value={r.value} oninput={sync} placeholder={r.kind === "body" ? t("texto") : t("valor ou *")} aria-label={t("Valor")} data-testid="example-rule-value-{i}" />
+          <button class="icon" onclick={() => remove(i)} aria-label={t("Tirar regra")}><Icon name="x" size={13} /></button>
         </div>
       {/each}
     </div>
   {/if}
-  <button class="btn ghost small" onclick={add} data-testid="example-rule-add"><Icon name="plus" size={13} />Regra</button>
+  <button class="btn ghost small" onclick={add} data-testid="example-rule-add"><Icon name="plus" size={13} />{t("Regra")}</button>
   <p class="hint">
-    {rules.length ? "Responde com este exemplo quando tudo bate (* = só precisa existir)." : "Sem regras: é a resposta padrão."}
-    O header <code>X-Raven-Example</code> escolhe pelo nome.
+    {rules.length ? t("Responde com este exemplo quando tudo bate (* = só precisa existir).") : t("Sem regras: é a resposta padrão.")}
+    {t("O header")} <code>X-Raven-Example</code> {t("escolhe pelo nome.")}
   </p>
   <datalist id="ex-path-names">{#each pathNames as n (n)}<option value={n}></option>{/each}</datalist>
 
-  <h5>Corpo</h5>
+  <h5>{t("Corpo")}</h5>
   <div class="body">
     <CodeEditor bind:value={ex.body} language="json" testid="example-body" />
   </div>
-  <p class="hint">Templates: {#each TEMPLATES as t, i (t)}<code>{t}</code>{i < TEMPLATES.length - 1 ? " " : ""}{/each}</p>
+  <p class="hint">Templates: {#each TEMPLATES as tp, i (tp)}<code>{tp}</code>{i < TEMPLATES.length - 1 ? " " : ""}{/each}</p>
 </div>
 
 <style>

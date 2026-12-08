@@ -3,6 +3,7 @@
   import Icon from "$lib/components/Icon.svelte";
   import { store } from "$lib/store.svelte";
   import { api } from "$lib/api";
+  import { t } from "$lib/i18n.svelte";
   import { formatDateTime, formatTime, methodColor, statusClass } from "$lib/format";
   import type { HistoryEntry } from "$lib/types";
 
@@ -28,7 +29,7 @@
       if (tab) tab.outcome = outcome;
     } else {
       const tab = store.newScratch();
-      tab.name = h.name || "Do histórico";
+      tab.name = h.name || t("Do histórico");
       tab.method = h.method;
       tab.url = h.url;
       tab.outcome = outcome;
@@ -36,7 +37,7 @@
   }
 
   async function clear() {
-    if (!(await store.confirm("Apagar o histórico deste workspace?", "Apagar"))) return;
+    if (!(await store.confirm(t("Apagar o histórico deste workspace?"), t("Apagar")))) return;
     await store.attempt(() => api.clearHistory());
     items = [];
   }
@@ -44,10 +45,10 @@
 
 <div class="view" data-testid="history-view">
   <header class="view-head">
-    <h2>Histórico</h2>
-    <input class="field filter" placeholder="Filtrar" bind:value={filter} data-testid="history-filter" />
+    <h2>{t("Histórico")}</h2>
+    <input class="field filter" placeholder={t("Filtrar")} bind:value={filter} data-testid="history-filter" />
     <span class="spacer"></span>
-    {#if items.length}<button class="btn danger-text" onclick={clear} data-testid="history-clear">Limpar</button>{/if}
+    {#if items.length}<button class="btn danger-text" onclick={clear} data-testid="history-clear">{t("Limpar")}</button>{/if}
   </header>
   <div class="body">
     {#if shown.length}
@@ -64,7 +65,7 @@
                 {#if h.error}<span class="h-err" title={h.error}>{h.error}</span>{/if}
                 </div>
               </td>
-              <td class="status {statusClass(h.status)}">{h.status ?? "erro"}</td>
+              <td class="status {statusClass(h.status)}">{h.status ?? t("erro")}</td>
               <td class="muted nowrap">{h.elapsed_ms != null ? formatTime(h.elapsed_ms) : ""}</td>
               <td class="danger-text">{#if !h.passed}<Icon name="x" size={14} />{/if}</td>
             </tr>
@@ -72,8 +73,8 @@
         </tbody>
       </table>
     {:else}
-      <EmptyState icon="history" title="Nada enviado ainda">
-        Cada envio fica aqui, com a resposta, para comparar e reabrir depois.
+      <EmptyState icon="history" title={t("Nada enviado ainda")}>
+        {t("Cada envio fica aqui, com a resposta, para comparar e reabrir depois.")}
       </EmptyState>
     {/if}
   </div>

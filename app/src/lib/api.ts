@@ -3,6 +3,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import type * as T from "./types";
+import { t } from "./i18n.svelte";
 
 export const api = {
   appState: () => invoke<T.AppSnapshot>("app_state"),
@@ -118,7 +119,7 @@ export async function pickImport(title: string): Promise<string | null> {
     title,
     filters: [
       { name: "Postman, OpenAPI, Insomnia, HAR", extensions: ["json", "yaml", "yml", "har"] },
-      { name: "Todos", extensions: ["*"] },
+      { name: t("Todos"), extensions: ["*"] },
     ],
   });
   return typeof picked === "string" ? picked : null;

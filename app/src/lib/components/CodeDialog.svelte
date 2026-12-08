@@ -5,6 +5,7 @@
   import Icon from "./Icon.svelte";
   import { store, toRequest } from "$lib/store.svelte";
   import { api } from "$lib/api";
+  import { t } from "$lib/i18n.svelte";
 
   const LANGS: [string, string][] = [
     ["curl", "cURL"],
@@ -20,16 +21,16 @@
   let error = $state("");
   let copied = $state(false);
 
-  const tab = $derived(store.tabs.find((t) => t.id === store.codeFor) ?? null);
+  const tab = $derived(store.tabs.find((x) => x.id === store.codeFor) ?? null);
 
   $effect(() => {
-    const t = tab;
+    const tb = tab;
     const l = lang;
     void store.activeEnv;
     void store.envVersion;
-    if (!t) return;
+    if (!tb) return;
     localStorage.setItem(KEY, l);
-    api.generateCode(t.path, toRequest(t), l).then(
+    api.generateCode(tb.path, toRequest(tb), l).then(
       (c) => ((code = c), (error = "")),
       (e) => ((code = ""), (error = String(e))),
     );
@@ -77,22 +78,22 @@
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="backdrop" onclick={close}>
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="dialog" role="dialog" tabindex="-1" aria-modal="true" aria-label="Gerar código" bind:this={dialog} onkeydown={trap} onclick={(e) => e.stopPropagation()} data-testid="code-dialog">
+    <div class="dialog" role="dialog" tabindex="-1" aria-modal="true" aria-label={t("Gerar código")} bind:this={dialog} onkeydown={trap} onclick={(e) => e.stopPropagation()} data-testid="code-dialog">
       <header>
         <Icon name="code" size={18} />
-        <h3>Gerar código</h3>
-        <span class="sub">{tab.name}{store.activeEnv ? ` · ambiente ${store.activeEnv}` : ""}</span>
+        <h3>{t("Gerar código")}</h3>
+        <span class="sub">{tab.name}{store.activeEnv ? ` · ${t("ambiente {env}", { env: store.activeEnv })}` : ""}</span>
         <span class="spacer"></span>
-        <button class="icon" onclick={close} aria-label="Fechar"><Icon name="x" size={16} /></button>
+        <button class="icon" onclick={close} aria-label={t("Fechar")}><Icon name="x" size={16} /></button>
       </header>
       <div class="bar">
-        <div class="segmented" role="radiogroup" aria-label="Linguagem">
+        <div class="segmented" role="radiogroup" aria-label={t("Linguagem")}>
           {#each LANGS as [id, label] (id)}
             <button role="radio" aria-checked={lang === id} onclick={() => (lang = id)} data-testid="code-lang-{id}">{label}</button>
           {/each}
         </div>
         <span class="spacer"></span>
-        <button class="btn primary" onclick={copy} disabled={!code} data-testid="code-copy"><Icon name={copied ? "check" : "copy"} size={15} />{copied ? "Copiado" : "Copiar"}</button>
+        <button class="btn primary" onclick={copy} disabled={!code} data-testid="code-copy"><Icon name={copied ? "check" : "copy"} size={15} />{copied ? t("Copiado") : t("Copiar")}</button>
       </div>
       {#if error}
         <p class="err">{error}</p>
@@ -103,7 +104,7 @@
           </div>
         {/key}
       {/if}
-      <p class="hint">Usa o ambiente ativo, os headers da pasta e a auth. Scripts não entram. Cuidado: tokens e senhas aparecem no código.</p>
+      <p class="hint">{t("Usa o ambiente ativo, os headers da pasta e a auth. Scripts não entram. Cuidado: tokens e senhas aparecem no código.")}</p>
     </div>
   </div>
 {/if}

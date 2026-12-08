@@ -60,7 +60,8 @@ ajustável.
 - **Barra de status**: ambiente (troca ali mesmo) e indicadores de mock, webhook, monitor e MCP, todos
   clicáveis.
 - **Estados vazios** com explicação e ação, em toda tela.
-- **Idiomas**: português e inglês (o Ferrum tem os dois).
+- **Idiomas**: português e inglês (o Ferrum tem os dois). Feito: `t("texto")` com o português como
+  chave, dicionários em `app/src/lib/i18n/en/` e `node scripts/i18n-check.mjs` no `npm run check`.
 
 ## Onda 3: recursos que faltam frente a Postman, Insomnia e Bruno
 

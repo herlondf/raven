@@ -6,6 +6,7 @@
   import { store } from "$lib/store.svelte";
   import { pathOf, scriptPathOf } from "$lib/jpath";
   import { untrack } from "svelte";
+  import { t, tn } from "$lib/i18n.svelte";
 
   let {
     value,
@@ -47,12 +48,12 @@
     const last = path.at(-1);
     const varName = typeof last === "string" ? last : typeof path.at(-2) === "string" ? String(path.at(-2)) : "valor";
     store.openMenu(e, [
-      { label: "Copiar valor", icon: "copy", run: () => navigator.clipboard.writeText(isObj ? JSON.stringify(value, null, 2) : text(value)) },
-      { label: `Copiar caminho  ${p ?? ""}`, icon: "link", disabled: p === null, run: () => p && navigator.clipboard.writeText(p) },
-      { label: "Copiar para script", icon: "code", disabled: prefix !== "$", run: () => navigator.clipboard.writeText(scriptPathOf(path)) },
-      { label: "Filtrar por aqui", icon: "funnel", separator: true, disabled: !path.length || p === null, run: () => p && onFilter(p) },
-      { label: "Guardar como variável do ambiente…", icon: "globe", disabled: isObj || !store.activeEnv, run: () => onSaveVar(varName, text(value)) },
-      { label: "Criar teste com este valor", icon: "check-circle", disabled: !path.length || prefix !== "$", run: () => onAddTest(scriptPathOf(path), value) },
+      { label: t("Copiar valor"), icon: "copy", run: () => navigator.clipboard.writeText(isObj ? JSON.stringify(value, null, 2) : text(value)) },
+      { label: t("Copiar caminho  {path}", { path: p ?? "" }), icon: "link", disabled: p === null, run: () => p && navigator.clipboard.writeText(p) },
+      { label: t("Copiar para script"), icon: "code", disabled: prefix !== "$", run: () => navigator.clipboard.writeText(scriptPathOf(path)) },
+      { label: t("Filtrar por aqui"), icon: "funnel", separator: true, disabled: !path.length || p === null, run: () => p && onFilter(p) },
+      { label: t("Guardar como variável do ambiente…"), icon: "globe", disabled: isObj || !store.activeEnv, run: () => onSaveVar(varName, text(value)) },
+      { label: t("Criar teste com este valor"), icon: "check-circle", disabled: !path.length || prefix !== "$", run: () => onAddTest(scriptPathOf(path), value) },
     ]);
   }
 </script>
@@ -60,7 +61,7 @@
 <div class="node" style:--depth={depth}>
   <div class="line" role="treeitem" aria-selected="false" aria-expanded={isObj ? open : undefined} tabindex="-1" oncontextmenu={menu}>
     {#if isObj}
-      <button class="tog" onclick={() => (open = !open)} aria-label={open ? "Recolher" : "Expandir"}>
+      <button class="tog" onclick={() => (open = !open)} aria-label={open ? t("Recolher") : t("Expandir")}>
         <span class="chev" class:open><Icon name="caret-right" size={11} /></span>
       </button>
     {:else}
@@ -71,19 +72,19 @@
     {/if}
     {#if isObj}
       <button class="summary" onclick={() => (open = !open)}>
-        {isArr ? "[" : "{"}{#if !open}<span class="count">{entries.length} {isArr ? (entries.length === 1 ? "item" : "itens") : entries.length === 1 ? "chave" : "chaves"}</span>{isArr ? "]" : "}"}{/if}
+        {isArr ? "[" : "{"}{#if !open}<span class="count">{isArr ? tn(entries.length, "{n} item", "{n} itens") : tn(entries.length, "{n} chave", "{n} chaves")}</span>{isArr ? "]" : "}"}{/if}
       </button>
     {:else}
       <span class="val {value === null ? 'null' : typeof value}" data-sensitive>{value === null ? "null" : typeof value === "string" ? `"${value}"` : String(value)}</span>
     {/if}
-    <button class="more" onclick={menu} aria-label="Ações deste valor" tabindex="-1"><Icon name="more" size={14} /></button>
+    <button class="more" onclick={menu} aria-label={t("Ações deste valor")} tabindex="-1"><Icon name="more" size={14} /></button>
   </div>
   {#if isObj && open}
     {#each entries.slice(0, shown) as [k, v] (k)}
       <JsonTree value={v} name={k} path={[...path, k]} depth={depth + 1} {prefix} {onFilter} {onSaveVar} {onAddTest} />
     {/each}
     {#if entries.length > shown}
-      <button class="page" style:--depth={depth + 1} onclick={() => (shown += PAGE)}>mostrar mais {Math.min(PAGE, entries.length - shown)} de {entries.length - shown}</button>
+      <button class="page" style:--depth={depth + 1} onclick={() => (shown += PAGE)}>{t("mostrar mais {n} de {total}", { n: Math.min(PAGE, entries.length - shown), total: entries.length - shown })}</button>
     {/if}
     <div class="close-brace" style:--depth={depth}>{isArr ? "]" : "}"}</div>
   {/if}

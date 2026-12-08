@@ -3,9 +3,11 @@
   import Icon from "./Icon.svelte";
   import { store } from "$lib/store.svelte";
   import { api } from "$lib/api";
+  import { t, tn } from "$lib/i18n.svelte";
   import type { DiffLine, GitFile } from "$lib/types";
 
   const LETTER: Record<string, string> = { modified: "M", added: "A", deleted: "D", renamed: "R", untracked: "U" };
+  // Rótulos em português; traduzidos com t() na hora de mostrar.
   const LABEL: Record<string, string> = { modified: "alterado", added: "novo", deleted: "apagado", renamed: "renomeado", untracked: "novo" };
 
   const files = $derived(store.git?.files ?? []);
@@ -64,7 +66,7 @@
       // Renomeado leva junto o caminho antigo (senão o apagado fica para trás).
       const list = allPicked ? [] : files.filter((f) => picked.has(f.path)).flatMap((f) => (f.from ? [f.path, f.from] : [f.path]));
       const hash = await api.gitCommit(message.trim(), list);
-      done = `Commit ${hash} feito.`;
+      done = t("Commit {hash} feito.", { hash });
       message = "";
       store.refreshGit();
       setTimeout(() => (done = ""), 3000);
@@ -118,16 +120,16 @@
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="backdrop" onclick={close}>
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="dialog" role="dialog" tabindex="-1" aria-modal="true" aria-label="Mudanças no git" bind:this={dialog} onkeydown={trap} onclick={(e) => e.stopPropagation()} data-testid="git-dialog">
+    <div class="dialog" role="dialog" tabindex="-1" aria-modal="true" aria-label={t("Mudanças no git")} bind:this={dialog} onkeydown={trap} onclick={(e) => e.stopPropagation()} data-testid="git-dialog">
       <header>
         <Icon name="git" size={18} />
-        <h3>Mudanças</h3>
+        <h3>{t("Mudanças")}</h3>
         {#if g.branch}<span class="branch mono">{g.branch}</span>{/if}
-        {#if g.ahead}<span class="sub" title="Commits a mandar (git push)">↑{g.ahead}</span>{/if}
-        {#if g.behind}<span class="sub" title="Commits a receber (git pull)">↓{g.behind}</span>{/if}
+        {#if g.ahead}<span class="sub" title={t("Commits a mandar (git push)")}>↑{g.ahead}</span>{/if}
+        {#if g.behind}<span class="sub" title={t("Commits a receber (git pull)")}>↓{g.behind}</span>{/if}
         <span class="spacer"></span>
-        <button class="icon" onclick={() => store.refreshGit()} title="Reler" aria-label="Reler"><Icon name="refresh" size={15} /></button>
-        <button class="icon" onclick={close} aria-label="Fechar"><Icon name="x" size={16} /></button>
+        <button class="icon" onclick={() => store.refreshGit()} title={t("Reler")} aria-label={t("Reler")}><Icon name="refresh" size={15} /></button>
+        <button class="icon" onclick={close} aria-label={t("Fechar")}><Icon name="x" size={16} /></button>
       </header>
 
       <div class="body">
@@ -135,25 +137,25 @@
           {#if files.length}
             <label class="all">
               <input type="checkbox" checked={allPicked} onchange={() => (picked = allPicked ? new Set() : new Set(files.map((f) => f.path)))} />
-              {files.length} arquivo(s)
+              {tn(files.length, "{n} arquivo", "{n} arquivos")}
             </label>
             <ul class="files" data-testid="git-files">
               {#each files as f (f.path)}
                 <li class:sel={selected === f.path}>
-                  <input type="checkbox" checked={picked.has(f.path)} onchange={() => toggle(f)} aria-label="Incluir {pretty(f.path)}" />
+                  <input type="checkbox" checked={picked.has(f.path)} onchange={() => toggle(f)} aria-label={t("Incluir {name}", { name: pretty(f.path) })} />
                   <button class="file" onclick={() => (selected = f.path)} title={f.from ? `${f.from} → ${f.path}` : f.path}>
                     <span class="path">{pretty(f.path)}</span>
-                    <span class="st {f.status}" title={LABEL[f.status]}>{LETTER[f.status]}</span>
+                    <span class="st {f.status}" title={t(LABEL[f.status])}>{LETTER[f.status]}</span>
                   </button>
                 </li>
               {/each}
             </ul>
           {:else}
-            <p class="muted small pad"><Icon name="check-circle" size={14} /> Nada para commitar.</p>
+            <p class="muted small pad"><Icon name="check-circle" size={14} /> {t("Nada para commitar.")}</p>
           {/if}
 
           {#if g.recent.length}
-            <h4>Últimos commits</h4>
+            <h4>{t("Últimos commits")}</h4>
             <ul class="log">
               {#each g.recent as c (c.hash)}
                 <li title="{c.author} · {c.when}"><span class="mono hash">{c.hash}</span> <span class="subj">{c.subject}</span></li>
@@ -179,9 +181,9 @@
       </div>
 
       <footer>
-        <textarea bind:value={message} rows="2" placeholder="Mensagem do commit (Ctrl+Enter commita)" spellcheck="false" data-testid="git-message"></textarea>
+        <textarea bind:value={message} rows="2" placeholder={t("Mensagem do commit (Ctrl+Enter commita)")} spellcheck="false" data-testid="git-message"></textarea>
         <div class="actions">
-          {#if error}<span class="err">{error}</span>{:else if done}<span class="ok"><Icon name="check" size={14} /> {done}</span>{:else}<span class="muted small">Só commit local. Push fica com você.</span>{/if}
+          {#if error}<span class="err">{error}</span>{:else if done}<span class="ok"><Icon name="check" size={14} /> {done}</span>{:else}<span class="muted small">{t("Só commit local. Push fica com você.")}</span>{/if}
           <span class="spacer"></span>
           <button class="btn primary" onclick={commit} disabled={busy || !message.trim() || !picked.size} data-testid="git-commit">
             <Icon name="check" size={15} />Commit{picked.size && !allPicked ? ` (${picked.size})` : ""}

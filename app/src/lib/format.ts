@@ -1,3 +1,5 @@
+import { i18n } from "./i18n.svelte";
+
 export function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -9,12 +11,12 @@ export function formatTime(ms: number): string {
 }
 
 export function formatClock(ts: number): string {
-  return new Date(ts).toLocaleTimeString("pt-BR");
+  return new Date(ts).toLocaleTimeString(i18n.locale);
 }
 
 export function formatDateTime(ts: number): string {
   const d = new Date(ts);
-  return `${d.toLocaleDateString("pt-BR")} ${d.toLocaleTimeString("pt-BR")}`;
+  return `${d.toLocaleDateString(i18n.locale)} ${d.toLocaleTimeString(i18n.locale)}`;
 }
 
 /** Indenta JSON. Se não for JSON válido, devolve o texto como veio. */

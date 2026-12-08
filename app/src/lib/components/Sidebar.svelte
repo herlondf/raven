@@ -4,6 +4,7 @@
   import { store } from "$lib/store.svelte";
   import { api, pickFolder, pickImport } from "$lib/api";
   import { filterTree, countRequests } from "$lib/match";
+  import { t, tn } from "$lib/i18n.svelte";
 
   const tree = $derived(filterTree(store.tree, store.treeFilter));
   const total = $derived(store.tree.reduce((a, n) => a + countRequests(n), 0));
@@ -12,15 +13,15 @@
 
   function wsMenu(e: MouseEvent) {
     store.openMenu(e, [
-      { label: "Trocar de workspace", icon: "switch", run: () => api.closeWorkspace() },
-      { label: "Nova requisição", icon: "file-plus", separator: true, run: () => store.createRequestIn("") },
-      { label: "Nova pasta", icon: "folder-plus", run: () => store.newFolderIn("") },
-      { label: "Rodar todos os testes", icon: "play", run: () => store.runTarget("") },
-      { label: "Importar…", icon: "import", separator: true, run: () => pickImport("Importar: Postman, OpenAPI, Insomnia ou HAR").then((f) => { if (f) store.importInto(f); }) },
-      { label: "Importar pasta do Bruno…", icon: "folder-open", run: () => pickFolder("Pasta da collection do Bruno (com bruno.json)").then((f) => { if (f) store.importInto(f); }) },
-      { label: "Exportar OpenAPI…", icon: "export", run: () => store.exportOpenapi("") },
-      { label: "Documentação", icon: "book", run: () => store.showDocs("") },
-      { label: "Copiar caminho do workspace", icon: "copy", separator: true, run: () => navigator.clipboard.writeText(store.workspace?.root ?? "") },
+      { label: t("Trocar de workspace"), icon: "switch", run: () => api.closeWorkspace() },
+      { label: t("Nova requisição"), icon: "file-plus", separator: true, run: () => store.createRequestIn("") },
+      { label: t("Nova pasta"), icon: "folder-plus", run: () => store.newFolderIn("") },
+      { label: t("Rodar todos os testes"), icon: "play", run: () => store.runTarget("") },
+      { label: t("Importar…"), icon: "import", separator: true, run: () => pickImport(t("Importar: Postman, OpenAPI, Insomnia ou HAR")).then((f) => { if (f) store.importInto(f); }) },
+      { label: t("Importar pasta do Bruno…"), icon: "folder-open", run: () => pickFolder(t("Pasta da collection do Bruno (com bruno.json)")).then((f) => { if (f) store.importInto(f); }) },
+      { label: t("Exportar OpenAPI…"), icon: "export", run: () => store.exportOpenapi("") },
+      { label: t("Documentação"), icon: "book", run: () => store.showDocs("") },
+      { label: t("Copiar caminho do workspace"), icon: "copy", separator: true, run: () => navigator.clipboard.writeText(store.workspace?.root ?? "") },
     ]);
   }
 
@@ -60,8 +61,8 @@
       <span class="ws-name" data-testid="workspace-name">{store.workspace?.name}</span>
       <span class="ws-path" data-sensitive title={store.workspace?.root}>{shortPath(store.workspace?.root ?? "")}</span>
     </div>
-    <button class="icon" title="Trocar de workspace" onclick={() => api.closeWorkspace()} data-testid="workspace-close"><Icon name="switch" size={16} /></button>
-    <button class="icon" title="Mais ações" onclick={wsMenu} data-testid="workspace-menu"><Icon name="more" size={16} /></button>
+    <button class="icon" title={t("Trocar de workspace")} onclick={() => api.closeWorkspace()} data-testid="workspace-close"><Icon name="switch" size={16} /></button>
+    <button class="icon" title={t("Mais ações")} onclick={wsMenu} data-testid="workspace-menu"><Icon name="more" size={16} /></button>
   </div>
 
   <div class="env">
@@ -70,16 +71,16 @@
       value={store.activeEnv ?? ""}
       onchange={(e) => store.setEnvironment((e.currentTarget as HTMLSelectElement).value || null)}
       data-testid="env-select"
-      aria-label="Ambiente ativo"
+      aria-label={t("Ambiente ativo")}
     >
-      <option value="">Sem ambiente</option>
+      <option value="">{t("Sem ambiente")}</option>
       {#each store.environments as env (env)}
         <option value={env}>{env}</option>
       {/each}
     </select>
     <button
       class="icon"
-      title="Editar ambientes (Ctrl+2)"
+      title={t("Editar ambientes (Ctrl+2)")}
       onclick={() => {
         store.envSelected = store.activeEnv ?? store.environments[0] ?? null;
         store.view = "environments";
@@ -91,9 +92,9 @@
   <div class="head">
     <span>Collections <span class="total">{total}</span></span>
     <div class="actions">
-      <button class="icon" title="Nova requisição" onclick={() => store.createRequestIn("")} data-testid="tree-new-request"><Icon name="file-plus" size={16} /></button>
-      <button class="icon" title="Nova pasta" onclick={() => store.newFolderIn("")} data-testid="tree-new-folder"><Icon name="folder-plus" size={16} /></button>
-      <button class="icon" title="Rodar todos os testes" onclick={() => store.runTarget("")} data-testid="tree-run-all"><Icon name="play" size={15} /></button>
+      <button class="icon" title={t("Nova requisição")} onclick={() => store.createRequestIn("")} data-testid="tree-new-request"><Icon name="file-plus" size={16} /></button>
+      <button class="icon" title={t("Nova pasta")} onclick={() => store.newFolderIn("")} data-testid="tree-new-folder"><Icon name="folder-plus" size={16} /></button>
+      <button class="icon" title={t("Rodar todos os testes")} onclick={() => store.runTarget("")} data-testid="tree-run-all"><Icon name="play" size={15} /></button>
     </div>
   </div>
 
@@ -103,7 +104,7 @@
       <input
         bind:this={filterEl}
         bind:value={store.treeFilter}
-        placeholder="Filtrar"
+        placeholder={t("Filtrar")}
         spellcheck="false"
         onkeydown={(e) => {
           if (e.key === "Escape") store.treeFilter = "";
@@ -115,7 +116,7 @@
         data-testid="tree-filter"
       />
       {#if store.treeFilter}
-        <button class="clear" onclick={() => (store.treeFilter = "")} aria-label="Limpar filtro"><Icon name="x" size={12} /></button>
+        <button class="clear" onclick={() => (store.treeFilter = "")} aria-label={t("Limpar filtro")}><Icon name="x" size={12} /></button>
       {:else}
         <kbd>Ctrl ⇧ F</kbd>
       {/if}
@@ -143,13 +144,13 @@
         {/each}
       </ul>
     {:else if store.treeFilter}
-      <p class="empty">Nada com "{store.treeFilter}".</p>
+      <p class="empty">{t("Nada com \"{filtro}\".", { filtro: store.treeFilter })}</p>
     {:else}
       <div class="empty-state">
         <Icon name="feather" size={28} />
-        <p>Nenhuma requisição ainda.</p>
-        <button class="btn primary" onclick={() => store.createRequestIn("")}><Icon name="file-plus" size={15} />Nova requisição</button>
-        <button class="btn ghost" onclick={() => (store.view = "settings")}><Icon name="import" size={15} />Importar do Postman</button>
+        <p>{t("Nenhuma requisição ainda.")}</p>
+        <button class="btn primary" onclick={() => store.createRequestIn("")}><Icon name="file-plus" size={15} />{t("Nova requisição")}</button>
+        <button class="btn ghost" onclick={() => (store.view = "settings")}><Icon name="import" size={15} />{t("Importar do Postman")}</button>
       </div>
     {/if}
   </nav>
@@ -158,21 +159,21 @@
     {@const g = store.git}
     <div class="gitbar" data-testid="git-bar">
       {#if g.repo}
-        <button class="gitbtn" onclick={() => (store.gitOpen = true)} title="Mudanças e commit">
+        <button class="gitbtn" onclick={() => (store.gitOpen = true)} title={t("Mudanças e commit")}>
           <Icon name="git" size={14} />
-          <span class="mono b">{g.branch ?? "sem branch"}</span>
+          <span class="mono b">{g.branch ?? t("sem branch")}</span>
           {#if g.ahead}<span class="muted">↑{g.ahead}</span>{/if}
           {#if g.behind}<span class="muted">↓{g.behind}</span>{/if}
           <span class="spacer"></span>
           {#if g.files.length}
-            <span class="changes" data-testid="git-changes">{g.files.length} mudança{g.files.length > 1 ? "s" : ""}</span>
+            <span class="changes" data-testid="git-changes">{tn(g.files.length, "{n} mudança", "{n} mudanças")}</span>
           {:else}
             <span class="muted"><Icon name="check" size={12} /></span>
           {/if}
         </button>
       {:else}
-        <button class="gitbtn" onclick={() => api.gitInit().catch((e) => store.toast("error", String(e)))} title="git init na pasta do workspace">
-          <Icon name="git" size={14} /><span class="muted">Sem git</span><span class="spacer"></span><span class="link">Iniciar</span>
+        <button class="gitbtn" onclick={() => api.gitInit().catch((e) => store.toast("error", String(e)))} title={t("git init na pasta do workspace")}>
+          <Icon name="git" size={14} /><span class="muted">{t("Sem git")}</span><span class="spacer"></span><span class="link">{t("Iniciar")}</span>
         </button>
       {/if}
     </div>

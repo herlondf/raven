@@ -2,6 +2,7 @@
   import Icon from "./Icon.svelte";
   import VarInput from "./VarInput.svelte";
   import type { Row } from "$lib/types";
+  import { t } from "$lib/i18n.svelte";
 
   let {
     rows = $bindable(),
@@ -34,28 +35,28 @@
 
 <div class="kv" data-testid={testid}>
   {#if rows.length > 1}
-    <div class="head" aria-hidden="true"><span>{keyPlaceholder}</span><span>{valuePlaceholder}</span><span></span></div>
+    <div class="head" aria-hidden="true"><span>{t(keyPlaceholder)}</span><span>{t(valuePlaceholder)}</span><span></span></div>
   {/if}
   {#each rows as row, i (i)}
     {@const isLast = i === rows.length - 1}
     <div class="row" class:last={isLast}>
       <input
         class="field mono"
-        placeholder={keyPlaceholder}
+        placeholder={t(keyPlaceholder)}
         spellcheck="false"
         bind:value={row.key}
         oninput={onchange}
         data-testid="{testid}-key-{i}"
       />
       {#if vars}
-        <VarInput bind:value={row.value} placeholder={valuePlaceholder} oninput={onchange} testid="{testid}-value-{i}" />
+        <VarInput bind:value={row.value} placeholder={t(valuePlaceholder)} oninput={onchange} testid="{testid}-value-{i}" />
       {:else}
-        <input class="field mono" placeholder={valuePlaceholder} spellcheck="false" bind:value={row.value} oninput={onchange} data-testid="{testid}-value-{i}" />
+        <input class="field mono" placeholder={t(valuePlaceholder)} spellcheck="false" bind:value={row.value} oninput={onchange} data-testid="{testid}-value-{i}" />
       {/if}
       <button
         class="remove"
-        title="Remover"
-        aria-label="Remover linha"
+        title={t("Remover")}
+        aria-label={t("Remover linha")}
         disabled={isLast}
         onclick={() => remove(i)}
         data-testid="{testid}-remove-{i}"><Icon name="trash" size={14} /></button

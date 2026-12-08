@@ -2,6 +2,8 @@
 //   $.data.items[0].name   .data.items[].id   items[*].tags   $..id   length
 // Devolve os valores encontrados (vários quando há [*], [] ou ..).
 
+import { t } from "./i18n.svelte";
+
 type Step = { kind: "key"; key: string } | { kind: "index"; i: number } | { kind: "all" } | { kind: "deep"; key: string } | { kind: "length" };
 
 export function parsePath(expr: string): Step[] {
@@ -16,7 +18,7 @@ export function parsePath(expr: string): Step[] {
     else if ((m = s.match(/^\.?\[\s*["']([^"']*)["']\s*\]/))) steps.push({ kind: "key", key: m[1] });
     else if ((m = s.match(/^\.\*/))) steps.push({ kind: "all" });
     else if ((m = s.match(/^\.?([^.[\s]+)/))) steps.push({ kind: "key", key: m[1] });
-    else throw new Error(`não entendi "${s}"`);
+    else throw new Error(t("não entendi \"{s}\"", { s }));
     s = s.slice(m[0].length);
   }
   return steps;

@@ -2,6 +2,7 @@
   // Duração de cada rodada (barra), com p95 tracejado. Falha = barra vermelha e ✕.
   import Icon from "./Icon.svelte";
   import { formatDateTime, formatTime } from "$lib/format";
+  import { t } from "$lib/i18n.svelte";
   import type { MonitorResult } from "$lib/types";
 
   let { results, p95 }: { results: MonitorResult[]; p95: number } = $props();
@@ -49,10 +50,10 @@
 {/snippet}
 
 <div class="chart" bind:clientWidth={width}>
-  <svg {width} height={H} role="img" aria-label="Duração das rodadas" onpointermove={move} onpointerleave={() => (hover = null)}>
-    {#each ticks as t, i (i)}
-      <line class="grid" x1={PAD.left} x2={width - PAD.right} y1={y(t)} y2={y(t)} />
-      <text class="axis" x={PAD.left - 6} y={y(t) + 3.5} text-anchor="end">{formatTime(Math.round(t))}</text>
+  <svg {width} height={H} role="img" aria-label={t("Duração das rodadas")} onpointermove={move} onpointerleave={() => (hover = null)}>
+    {#each ticks as tk, i (i)}
+      <line class="grid" x1={PAD.left} x2={width - PAD.right} y1={y(tk)} y2={y(tk)} />
+      <text class="axis" x={PAD.left - 6} y={y(tk) + 3.5} text-anchor="end">{formatTime(Math.round(tk))}</text>
     {/each}
     {#if p95 > 0}
       <line class="p95" x1={PAD.left} x2={width - PAD.right} y1={y(p95)} y2={y(p95)} />
@@ -75,8 +76,8 @@
   </svg>
   {#if tip && hover !== null}
     <div class="tip" style:left="{Math.min(width - 230, Math.max(0, PAD.left + hover * band - 100))}px">
-      <div class="st" class:fail={!tip.passed}><Icon name={tip.passed ? "check" : "x"} size={13} /><strong>{tip.passed ? "passou" : "falhou"}</strong><span class="muted">· {formatDateTime(tip.ts)}</span></div>
-      <div class="muted">{tip.error ? "não rodou" : `${formatTime(tip.duration_ms)} · ${tip.requests} req · ${tip.failed_requests} com falha`}</div>
+      <div class="st" class:fail={!tip.passed}><Icon name={tip.passed ? "check" : "x"} size={13} /><strong>{tip.passed ? t("passou") : t("falhou")}</strong><span class="muted">· {formatDateTime(tip.ts)}</span></div>
+      <div class="muted">{tip.error ? t("não rodou") : t("{time} · {requests} req · {failed} com falha", { time: formatTime(tip.duration_ms), requests: tip.requests, failed: tip.failed_requests })}</div>
       {#if tip.summary}<div class="mono sum">{tip.summary}</div>{/if}
     </div>
   {/if}

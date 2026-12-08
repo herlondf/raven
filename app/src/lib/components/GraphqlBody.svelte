@@ -11,6 +11,7 @@
   import Icon from "./Icon.svelte";
   import { api } from "$lib/api";
   import { store, toRequest, type Tab } from "$lib/store.svelte";
+  import { t, tn } from "$lib/i18n.svelte";
 
   let { tab }: { tab: Tab } = $props();
 
@@ -27,7 +28,7 @@
 
   async function fetchSchema(quiet = false) {
     if (!tab.url.trim()) {
-      error = "Preencha a URL do endpoint GraphQL primeiro.";
+      error = t("Preencha a URL do endpoint GraphQL primeiro.");
       return;
     }
     loading = true;
@@ -40,7 +41,7 @@
       const types = Object.keys(schema.getTypeMap()).filter((n) => !n.startsWith("__")).length;
       cache.set(tab.url.trim(), { schema, types, at: Date.now() });
       version++;
-      if (!quiet) store.toast("ok", `Schema carregado: ${types} tipos`);
+      if (!quiet) store.toast("ok", tn(types, "Schema carregado: {n} tipo", "Schema carregado: {n} tipos"));
     } catch (e) {
       error = quiet ? "" : String(e);
     } finally {
@@ -54,7 +55,7 @@
       tab.gqlQuery = print(parse(tab.gqlQuery));
       error = "";
     } catch (e) {
-      error = `Não deu para formatar: ${e instanceof Error ? e.message : e}`;
+      error = t("Não deu para formatar: {erro}", { erro: String(e instanceof Error ? e.message : e) });
     }
     if (tab.gqlVars.trim()) {
       try {
@@ -69,13 +70,13 @@
 <div class="gql" data-testid="graphql-body">
   <div class="tools">
     <button class="btn" onclick={() => fetchSchema()} disabled={loading} data-testid="graphql-schema">
-      <Icon name="refresh" size={14} />{loading ? "Buscando…" : entry ? "Atualizar schema" : "Buscar schema"}
+      <Icon name="refresh" size={14} />{loading ? t("Buscando…") : entry ? t("Atualizar schema") : t("Buscar schema")}
     </button>
-    <button class="btn" onclick={format} data-testid="graphql-format">Formatar</button>
+    <button class="btn" onclick={format} data-testid="graphql-format">{t("Formatar")}</button>
     {#if entry}
-      <span class="ok small" data-testid="graphql-schema-info"><Icon name="check" size={13} /> {entry.types} tipos · Ctrl+Espaço completa</span>
+      <span class="ok small" data-testid="graphql-schema-info"><Icon name="check" size={13} /> {tn(entry.types, "{n} tipo · Ctrl+Espaço completa", "{n} tipos · Ctrl+Espaço completa")}</span>
     {:else if !error}
-      <span class="muted small">O schema (por introspecção) liga autocompletar e validação.</span>
+      <span class="muted small">{t("O schema (por introspecção) liga autocompletar e validação.")}</span>
     {/if}
   </div>
   {#if error}<p class="err small" role="alert">{error}</p>{/if}
@@ -93,7 +94,7 @@
       {/key}
     </div>
     <div class="col vars">
-      <span class="label">Variáveis <span class="muted">(JSON, aceita {"{{variável}}"})</span></span>
+      <span class="label">{t("Variáveis")} <span class="muted">{t("(JSON, aceita {{variável}})")}</span></span>
       {#key tab.id}
         <CodeEditor bind:value={tab.gqlVars} language="json" placeholder={'{ "id": "{{id}}" }'} testid="graphql-variables" minHeight="80px" />
       {/key}

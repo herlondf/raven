@@ -1,6 +1,7 @@
 <script lang="ts">
   // Dois painéis com divisória arrastável. Duplo clique na divisória volta ao meio.
   import type { Snippet } from "svelte";
+  import { t } from "$lib/i18n.svelte";
 
   let {
     vertical = false,
@@ -51,7 +52,7 @@
     aria-valuemin={20}
     aria-valuemax={80}
     tabindex="0"
-    title="Arraste para redimensionar (duplo clique: meio a meio)"
+    title={t("Arraste para redimensionar (duplo clique: meio a meio)")}
     onpointerdown={down}
     onpointermove={move}
     onpointerup={() => (dragging = false)}

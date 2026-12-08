@@ -1,4 +1,5 @@
 // Variáveis dinâmicas que o núcleo gera no envio (crates/raven-core/src/vars.rs).
+// Os rótulos são chaves de tradução: quem mostra chama t(label).
 export const DYNAMIC_VARS: { key: string; label: string }[] = [
   { key: "$uuid", label: "UUID v4 aleatório" },
   { key: "$guid", label: "UUID v4 aleatório (Postman)" },

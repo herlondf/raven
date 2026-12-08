@@ -1,5 +1,6 @@
 <script lang="ts">
   import { store } from "$lib/store.svelte";
+  import { t } from "$lib/i18n.svelte";
 
   let input = $state<HTMLInputElement | null>(null);
   let okBtn = $state<HTMLButtonElement | null>(null);
@@ -35,7 +36,7 @@
       />
     {/if}
     <div class="actions">
-      <button type="button" class="btn" onclick={() => store.closeDialog(null)} data-testid="dialog-cancel">Cancelar</button>
+      <button type="button" class="btn" onclick={() => store.closeDialog(null)} data-testid="dialog-cancel">{t("Cancelar")}</button>
       <button type="submit" class="btn primary" class:danger={d.danger} bind:this={okBtn} data-testid="dialog-ok">
         {d.okLabel}
       </button>

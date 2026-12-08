@@ -18,6 +18,7 @@
   import { parseQuery, pathParams, withQuery } from "$lib/query";
   import AuthEditor from "./AuthEditor.svelte";
   import { tick, untrack } from "svelte";
+  import { t, tn } from "$lib/i18n.svelte";
 
   let { tab }: { tab: Tab } = $props();
 
@@ -31,8 +32,8 @@
   let now = $state(Date.now());
   $effect(() => {
     if (!tab.sending) return;
-    const t = setInterval(() => (now = Date.now()), 100);
-    return () => clearInterval(t);
+    const timer = setInterval(() => (now = Date.now()), 100);
+    return () => clearInterval(timer);
   });
   const elapsed = $derived(tab.sending && tab.sentAt ? Math.max(0, now - tab.sentAt) : 0);
 
@@ -43,7 +44,7 @@
     const code = await store.attempt(() => api.generateCode(tab.path, toRequest(tab), "curl"));
     if (code) {
       await navigator.clipboard.writeText(code);
-      store.toast("ok", "curl copiado");
+      store.toast("ok", t("curl copiado"));
     }
   }
 
@@ -55,8 +56,8 @@
     try {
       const req = await api.parseCurl(text);
       fillTab(tab, req);
-      store.toast("ok", "Requisição montada a partir do curl", {
-        label: "Ver headers",
+      store.toast("ok", t("Requisição montada a partir do curl"), {
+        label: t("Ver headers"),
         run: () => (section = "headers"),
       });
     } catch (err) {
@@ -67,20 +68,20 @@
   function moreMenu(e: MouseEvent) {
     const p = tab.path;
     store.openMenu(e, [
-      { label: "Duplicar", icon: "duplicate", disabled: !p, run: () => p && store.duplicateItem(p) },
-      { label: "Renomear", icon: "pencil", disabled: !p, run: () => p && store.renameItem(p, tab.name) },
-      { label: "Rodar testes", icon: "play", disabled: !p, run: () => p && store.runTarget(p) },
-      { label: "Gerar código…", icon: "code", shortcut: "Ctrl+Shift+C", run: () => (store.codeFor = tab.id) },
-      { label: "Comparar respostas…", icon: "switch", run: () => (store.compareFor = tab.id) },
-      { label: "Copiar como curl", icon: "copy", run: copyCurl },
-      { label: "Copiar caminho", icon: "copy", disabled: !p, run: () => p && navigator.clipboard.writeText(p) },
+      { label: t("Duplicar"), icon: "duplicate", disabled: !p, run: () => p && store.duplicateItem(p) },
+      { label: t("Renomear"), icon: "pencil", disabled: !p, run: () => p && store.renameItem(p, tab.name) },
+      { label: t("Rodar testes"), icon: "play", disabled: !p, run: () => p && store.runTarget(p) },
+      { label: t("Gerar código…"), icon: "code", shortcut: "Ctrl+Shift+C", run: () => (store.codeFor = tab.id) },
+      { label: t("Comparar respostas…"), icon: "switch", run: () => (store.compareFor = tab.id) },
+      { label: t("Copiar como curl"), icon: "copy", run: copyCurl },
+      { label: t("Copiar caminho"), icon: "copy", disabled: !p, run: () => p && navigator.clipboard.writeText(p) },
       {
-        label: ui.layout === "columns" ? "Resposta embaixo" : "Resposta ao lado",
+        label: ui.layout === "columns" ? t("Resposta embaixo") : t("Resposta ao lado"),
         icon: ui.layout === "columns" ? "split-v" : "split-h",
         separator: true,
         run: () => (ui.layout = ui.layout === "columns" ? "rows" : "columns"),
       },
-      { label: "Apagar", icon: "trash", danger: true, separator: true, disabled: !p, run: () => p && store.deleteItem(p, tab.name) },
+      { label: t("Apagar"), icon: "trash", danger: true, separator: true, disabled: !p, run: () => p && store.deleteItem(p, tab.name) },
     ]);
   }
 
@@ -129,7 +130,7 @@
     api.inheritedAuth(p).then((a) => (inheritedAuth = a)).catch(() => (inheritedAuth = null));
   });
   const authLabel = $derived(
-    tab.auth ? ({ none: "nenhuma", bearer: "bearer", basic: "basic", api_key: "api key", oauth2: "oauth2", inherit: "" } as const)[tab.auth.type] : inheritedAuth ? "herdada" : "",
+    tab.auth ? ({ none: t("nenhuma"), bearer: "bearer", basic: "basic", api_key: "api key", oauth2: "oauth2", inherit: "" })[tab.auth.type] : inheritedAuth ? t("herdada") : "",
   );
   let scriptPhase = $state<"pre" | "post">("post");
 
@@ -143,12 +144,12 @@
       { id: "params", label: "Params", badge: paramCount || "" },
       { id: "auth", label: "Auth", badge: authLabel || "" },
       { id: "headers", label: "Headers", badge: headerCount || "" },
-      { id: "body", label: "Corpo", badge: tab.bodyMode !== "none" ? tab.bodyMode : "" },
+      { id: "body", label: t("Corpo"), badge: tab.bodyMode !== "none" ? tab.bodyMode : "" },
       { id: "scripts", label: "Scripts", badge: scriptCount || "" },
-      { id: "examples", label: "Exemplos", badge: tab.examples.length || "" },
-      { id: "options", label: "Ajustes", badge: optionCount || "" },
+      { id: "examples", label: t("Exemplos"), badge: tab.examples.length || "" },
+      { id: "options", label: t("Ajustes"), badge: optionCount || "" },
       { id: "docs", label: "Docs", badge: tab.docs.trim() ? "•" : "" },
-    ].filter((t) => !kind || !["body", "scripts", "examples"].includes(t.id)) as TabDef[],
+    ].filter((d) => !kind || !["body", "scripts", "examples"].includes(d.id)) as TabDef[],
   );
   let tabsEl = $state<HTMLElement | null>(null);
   let measureEl = $state<HTMLElement | null>(null);
@@ -174,16 +175,16 @@
 
   const shownTabs = $derived.by(() => {
     const vis = tabDefs.slice(0, fit);
-    const active = tabDefs.find((t) => t.id === section);
+    const active = tabDefs.find((d) => d.id === section);
     if (active && !vis.includes(active)) vis[vis.length - 1] = active;
     return vis;
   });
-  const hiddenTabs = $derived(tabDefs.filter((t) => !shownTabs.includes(t)));
+  const hiddenTabs = $derived(tabDefs.filter((d) => !shownTabs.includes(d)));
 
   function hiddenTabsMenu(e: MouseEvent) {
     store.openMenu(
       e,
-      hiddenTabs.map((t) => ({ label: t.badge ? `${t.label} (${t.badge})` : t.label, run: () => (section = t.id) })),
+      hiddenTabs.map((d) => ({ label: d.badge ? `${d.label} (${d.badge})` : d.label, run: () => (section = d.id) })),
     );
   }
   const dirty = $derived(isDirty(tab));
@@ -230,7 +231,7 @@
 
   async function save() {
     if (tab.path) return store.saveTab(tab);
-    const folder = await store.ask("Salvar em qual pasta? (vazio = raiz)", "", "Salvar");
+    const folder = await store.ask(t("Salvar em qual pasta? (vazio = raiz)"), "", t("Salvar"));
     if (folder === null) return;
     await store.saveTab(tab, folder === "/" ? "" : folder);
   }
@@ -238,7 +239,7 @@
   async function saveExample() {
     const r = tab.outcome?.response;
     if (!r || !tab.path) return;
-    const name = await store.ask("Nome do exemplo", r.status >= 400 ? `erro ${r.status}` : "sucesso", "Salvar");
+    const name = await store.ask(t("Nome do exemplo"), r.status >= 400 ? t("erro {status}", { status: r.status }) : t("sucesso"), t("Salvar"));
     if (!name) return;
     const headers: Record<string, string> = {};
     for (const h of r.headers) {
@@ -246,7 +247,7 @@
     }
     const req = await store.attempt(
       () => api.saveExample(tab.path!, { name, status: r.status, headers, body: r.body }),
-      `Exemplo "${name}" salvo. O mock já responde com ele.`,
+      t('Exemplo "{name}" salvo. O mock já responde com ele.', { name }),
     );
     if (req) {
       tab.examples = req.examples ?? [];
@@ -256,8 +257,8 @@
 
   function addTest(code: string) {
     tab.post = tab.post.trim() ? `${tab.post.replace(/\s+$/, "")}\n${code}\n` : `${code}\n`;
-    store.toast("ok", "Teste criado no pós-script. Envie de novo para rodar.", {
-      label: "Ver",
+    store.toast("ok", t("Teste criado no pós-script. Envie de novo para rodar."), {
+      label: t("Ver"),
       run: () => {
         section = "scripts";
         scriptPhase = "post";
@@ -266,7 +267,7 @@
   }
 
   async function pickPartFile(i: number) {
-    const f = await pickAnyFile("Escolher arquivo");
+    const f = await pickAnyFile(t("Escolher arquivo"));
     if (f) {
       tab.multipart[i].value = f;
       tab.multipart[i].file = true;
@@ -276,23 +277,23 @@
 
 <div class="editor" data-testid="request-editor">
   <div class="title-row">
-    <div class="crumbs" data-sensitive data-testid="request-path" title={tab.path ?? "avulsa, não salva"}>
+    <div class="crumbs" data-sensitive data-testid="request-path" title={tab.path ?? t("avulsa, não salva")}>
       {#if tab.path}
         {#each crumbs as c (c)}<span class="crumb">{c}</span><span class="sep">/</span>{/each}
       {:else}
-        <span class="crumb scratch">avulsa</span><span class="sep">/</span>
+        <span class="crumb scratch">{t("avulsa")}</span><span class="sep">/</span>
       {/if}
     </div>
-    <input class="name" bind:value={tab.name} spellcheck="false" aria-label="Nome da requisição" data-testid="request-name" />
-    {#if dirty}<span class="unsaved" title="Alterações não salvas">não salvo</span>{/if}
+    <input class="name" bind:value={tab.name} spellcheck="false" aria-label={t("Nome da requisição")} data-testid="request-name" />
+    {#if dirty}<span class="unsaved" title={t("Alterações não salvas")}>{t("não salvo")}</span>{/if}
     <span class="spacer"></span>
     {#if tab.path && !kind}
-      <button class="btn ghost" onclick={() => store.runTarget(tab.path!)} title="Roda os scripts e testes desta requisição" data-testid="request-run"><Icon name="play" size={15} />Testar</button>
+      <button class="btn ghost" onclick={() => store.runTarget(tab.path!)} title={t("Roda os scripts e testes desta requisição")} data-testid="request-run"><Icon name="play" size={15} />{t("Testar")}</button>
     {/if}
     <button class="btn" class:accent={dirty} onclick={save} disabled={!!tab.path && !dirty} title="Ctrl+S" data-testid="save-button">
-      <Icon name="save" size={15} />{tab.path ? "Salvar" : "Salvar…"}
+      <Icon name="save" size={15} />{tab.path ? t("Salvar") : t("Salvar…")}
     </button>
-    <button class="icon" onclick={moreMenu} title="Mais ações" aria-label="Mais ações" data-testid="request-more"><Icon name="more" size={18} /></button>
+    <button class="icon" onclick={moreMenu} title={t("Mais ações")} aria-label={t("Mais ações")} data-testid="request-more"><Icon name="more" size={18} /></button>
   </div>
 
   <form
@@ -304,30 +305,30 @@
     }}
   >
     <div class="reqbar">
-      <select class="method" style:--m={methodColor(tab.method)} bind:value={tab.method} aria-label="Método" data-testid="method-select">
+      <select class="method" style:--m={methodColor(tab.method)} bind:value={tab.method} aria-label={t("Método")} data-testid="method-select">
         {#each METHODS as m (m)}<option value={m}>{m}</option>{/each}
       </select>
       <div class="url">
-        <VarInput bind:value={tab.url} bind:input={urlInput} placeholder={"{{base_url}}/recurso  ·  digite {{ para variáveis"} ariaLabel="URL" testid="url-input" onpaste={pasteUrl} />
+        <VarInput bind:value={tab.url} bind:input={urlInput} placeholder={t("{{base_url}}/recurso  ·  digite {{ para variáveis")} ariaLabel="URL" testid="url-input" onpaste={pasteUrl} />
       </div>
     </div>
     {#if kind}
       {#if streamOpen}
         <button class="btn danger send" type="submit" data-testid="disconnect-button">
-          <Icon name="stop" size={15} />Desconectar
+          <Icon name="stop" size={15} />{t("Desconectar")}
         </button>
       {:else}
         <button class="btn primary send" type="submit" disabled={!tab.url.trim()} title="Ctrl+Enter" data-testid="connect-button">
-          <Icon name="plug" size={15} />Conectar
+          <Icon name="plug" size={15} />{t("Conectar")}
         </button>
       {/if}
     {:else if tab.sending}
       <button class="btn danger send" type="submit" data-testid="cancel-button">
-        <Icon name="stop" size={15} />Cancelar <span class="timer">{(elapsed / 1000).toFixed(1)}s</span>
+        <Icon name="stop" size={15} />{t("Cancelar")} <span class="timer">{(elapsed / 1000).toFixed(1)}s</span>
       </button>
     {:else}
       <button class="btn primary send" type="submit" disabled={!tab.url.trim()} title="Ctrl+Enter" data-testid="send-button">
-        <Icon name="send" size={15} />Enviar
+        <Icon name="send" size={15} />{t("Enviar")}
       </button>
     {/if}
   </form>
@@ -336,38 +337,38 @@
     {#snippet first()}
     <section class="request" bind:this={sectionEl}>
       <div class="tabs fit" role="tablist" bind:this={tabsEl} bind:clientWidth={tabsWidth}>
-        {#each shownTabs as t (t.id)}
-          <button role="tab" aria-selected={section === t.id} onclick={() => (section = t.id)} data-testid="tab-{t.id}">
-            {t.label}{#if t.badge}<span class="count">{t.badge}</span>{/if}
+        {#each shownTabs as tb (tb.id)}
+          <button role="tab" aria-selected={section === tb.id} onclick={() => (section = tb.id)} data-testid="tab-{tb.id}">
+            {tb.label}{#if tb.badge}<span class="count">{tb.badge}</span>{/if}
           </button>
         {/each}
         {#if hiddenTabs.length}
           <button class="more-tabs" aria-haspopup="menu" onclick={hiddenTabsMenu} data-testid="tab-more">
-            Mais{#if hiddenTabs.some((t) => t.badge)}<span class="count">•</span>{/if}<Icon name="caret-down" size={11} />
+            {t("Mais")}{#if hiddenTabs.some((d) => d.badge)}<span class="count">•</span>{/if}<Icon name="caret-down" size={11} />
           </button>
         {/if}
       </div>
       <!-- Cópia invisível só para medir a largura de cada aba. -->
       <div class="tabs measure" aria-hidden="true" bind:this={measureEl}>
-        {#each tabDefs as t (t.id)}
-          <button tabindex="-1">{t.label}{#if t.badge}<span class="count">{t.badge}</span>{/if}</button>
+        {#each tabDefs as tb (tb.id)}
+          <button tabindex="-1">{tb.label}{#if tb.badge}<span class="count">{tb.badge}</span>{/if}</button>
         {/each}
-        <button tabindex="-1">Mais<span class="count">•</span><Icon name="caret-down" size={11} /></button>
+        <button tabindex="-1">{t("Mais")}<span class="count">•</span><Icon name="caret-down" size={11} /></button>
       </div>
 
       {#if section === "params"}
         {#if pathNames.length}
-          <h4 class="sub">Caminho</h4>
+          <h4 class="sub">{t("Caminho")}</h4>
           <div class="path-params" data-sensitive data-testid="path-params">
             {#each pathNames as n (n)}
               <span class="mono pname">:{n}</span>
-              <VarInput bind:value={tab.pathParams[n]} placeholder={"valor (aceita {{variável}})"} ariaLabel="Valor de :{n}" testid="path-param-{n}" />
+              <VarInput bind:value={tab.pathParams[n]} placeholder={t("valor (aceita {{variável}})")} ariaLabel={t("Valor de :{n}", { n })} testid="path-param-{n}" />
             {/each}
           </div>
           <h4 class="sub">Query</h4>
         {/if}
         <div data-sensitive><KeyValueEditor bind:rows={paramRows} testid="param" onchange={paramsChanged} /></div>
-        <p class="hint">Editar aqui muda a URL, e o contrário também. Use <code>/users/:id</code> na URL para um campo de caminho.</p>
+        <p class="hint">{t("Editar aqui muda a URL, e o contrário também. Use")} <code>/users/:id</code> {t("na URL para um campo de caminho.")}</p>
       {:else if section === "auth"}
         <div data-sensitive><AuthEditor bind:auth={tab.auth} inherited={inheritedAuth} /></div>
       {:else if section === "options"}
@@ -380,47 +381,47 @@
               type="number"
               min="0"
               step="1000"
-              placeholder="padrão"
+              placeholder={t("padrão")}
               value={tab.options.timeout_ms ?? ""}
               oninput={(e) => (tab.options.timeout_ms = e.currentTarget.value === "" ? null : Number(e.currentTarget.value))}
               data-testid="opt-timeout"
             />
-            <span class="muted">ms (vazio = o do workspace, 60 s)</span>
+            <span class="muted">{t("ms (vazio = o do workspace, 60 s)")}</span>
           </div>
-          <label for="opt-redirects">Seguir redirecionamentos</label>
+          <label for="opt-redirects">{t("Seguir redirecionamentos")}</label>
           <select id="opt-redirects" class="field" value={tri(tab.options.follow_redirects)} onchange={(e) => (tab.options.follow_redirects = fromTri(e.currentTarget.value))} data-testid="opt-redirects">
-            <option value="">Padrão (sim, até 10)</option>
-            <option value="sim">Sim</option>
-            <option value="nao">Não: mostra o 3xx</option>
+            <option value="">{t("Padrão (sim, até 10)")}</option>
+            <option value="sim">{t("Sim")}</option>
+            <option value="nao">{t("Não: mostra o 3xx")}</option>
           </select>
-          <label for="opt-tls">Verificar certificado TLS</label>
+          <label for="opt-tls">{t("Verificar certificado TLS")}</label>
           <select id="opt-tls" class="field" value={tri(tab.options.verify_tls)} onchange={(e) => (tab.options.verify_tls = fromTri(e.currentTarget.value))} data-testid="opt-tls">
-            <option value="">Padrão do workspace</option>
-            <option value="sim">Sim</option>
-            <option value="nao">Não: aceita autoassinado (só desenvolvimento)</option>
+            <option value="">{t("Padrão do workspace")}</option>
+            <option value="sim">{t("Sim")}</option>
+            <option value="nao">{t("Não: aceita autoassinado (só desenvolvimento)")}</option>
           </select>
           <span></span>
-          <p class="hint">Proxy, CA própria e cookies ficam em Ajustes &gt; Rede (valem para o workspace).</p>
+          <p class="hint">{t("Proxy, CA própria e cookies ficam em Ajustes > Rede (valem para o workspace).")}</p>
         </div>
       {:else if section === "headers"}
         <div data-sensitive><KeyValueEditor bind:rows={tab.headers} testid="header" /></div>
         {#if tab.path && parentOf(tab.path)}
-          <p class="hint">Headers da pasta entram quando a requisição não define o mesmo nome.</p>
+          <p class="hint">{t("Headers da pasta entram quando a requisição não define o mesmo nome.")}</p>
         {/if}
       {:else if section === "body"}
         <div class="pane">
           <div class="bar">
-            <div class="segmented" role="radiogroup" aria-label="Tipo do corpo">
+            <div class="segmented" role="radiogroup" aria-label={t("Tipo do corpo")}>
               {#each BODY_MODES as [value, label] (value)}
-                <button type="button" role="radio" aria-checked={tab.bodyMode === value} onclick={() => setBodyMode(value)} data-testid="body-mode-{value}">{label}</button>
+                <button type="button" role="radio" aria-checked={tab.bodyMode === value} onclick={() => setBodyMode(value)} data-testid="body-mode-{value}">{t(label)}</button>
               {/each}
             </div>
             {#if tab.bodyMode === "json"}
-              <button class="btn" onclick={() => (tab.bodyText = prettyJson(tab.bodyText))} data-testid="body-format">Formatar</button>
+              <button class="btn" onclick={() => (tab.bodyText = prettyJson(tab.bodyText))} data-testid="body-format">{t("Formatar")}</button>
             {/if}
           </div>
           {#if tab.bodyMode === "none"}
-            <p class="empty">Esta requisição não envia corpo.</p>
+            <p class="empty">{t("Esta requisição não envia corpo.")}</p>
           {:else if tab.bodyMode === "json" || tab.bodyMode === "text"}
             {#key tab.id + tab.bodyMode}
               <CodeEditor bind:value={tab.bodyText} language={tab.bodyMode === "json" ? "json" : "text"} placeholder={tab.bodyMode === "json" ? '{ "name": "Ana" }' : ""} testid="body-input" />
@@ -433,14 +434,14 @@
             <div class="parts" data-testid="multipart">
               {#each tab.multipart as part, i (i)}
                 <div class="part">
-                  <input class="field mono" placeholder="Nome" bind:value={part.key} data-testid="multipart-key-{i}" />
-                  <input class="field mono" placeholder={part.file ? "Caminho do arquivo" : "Valor"} bind:value={part.value} data-testid="multipart-value-{i}" />
-                  <label class="check"><input type="checkbox" bind:checked={part.file} data-testid="multipart-file-{i}" /> arquivo</label>
-                  <button class="icon" title="Escolher arquivo" onclick={() => pickPartFile(i)} data-testid="multipart-pick-{i}">…</button>
-                  <button class="icon" title="Remover" disabled={i === tab.multipart.length - 1} onclick={() => tab.multipart.splice(i, 1)} data-testid="multipart-remove-{i}">×</button>
+                  <input class="field mono" placeholder={t("Nome")} bind:value={part.key} data-testid="multipart-key-{i}" />
+                  <input class="field mono" placeholder={part.file ? t("Caminho do arquivo") : t("Valor")} bind:value={part.value} data-testid="multipart-value-{i}" />
+                  <label class="check"><input type="checkbox" bind:checked={part.file} data-testid="multipart-file-{i}" /> {t("arquivo")}</label>
+                  <button class="icon" title={t("Escolher arquivo")} onclick={() => pickPartFile(i)} data-testid="multipart-pick-{i}">…</button>
+                  <button class="icon" title={t("Remover")} disabled={i === tab.multipart.length - 1} onclick={() => tab.multipart.splice(i, 1)} data-testid="multipart-remove-{i}">×</button>
                 </div>
               {/each}
-              <p class="hint">Caminho relativo vale a partir da pasta do workspace.</p>
+              <p class="hint">{t("Caminho relativo vale a partir da pasta do workspace.")}</p>
             </div>
           {/if}
         </div>
@@ -453,16 +454,16 @@
       {:else if section === "scripts"}
         <div class="pane">
           <div class="bar">
-            <div class="segmented" role="radiogroup" aria-label="Momento do script">
+            <div class="segmented" role="radiogroup" aria-label={t("Momento do script")}>
               <button type="button" role="radio" aria-checked={scriptPhase === "pre"} onclick={() => (scriptPhase = "pre")} data-testid="script-pre">
-                Antes{#if tab.pre.trim()} •{/if}
+                {t("Antes")}{#if tab.pre.trim()} •{/if}
               </button>
               <button type="button" role="radio" aria-checked={scriptPhase === "post"} onclick={() => (scriptPhase = "post")} data-testid="script-post">
-                Depois{#if tab.post.trim()} •{/if}
+                {t("Depois")}{#if tab.post.trim()} •{/if}
               </button>
             </div>
             <span class="hint inline">
-              {scriptPhase === "pre" ? "req, env, vars, console" : "res, expect, test, env, vars, console · pm.* funciona"}
+              {scriptPhase === "pre" ? "req, env, vars, console" : t("res, expect, test, env, vars, console · pm.* funciona")}
             </span>
           </div>
           {#key tab.id + scriptPhase}
@@ -483,11 +484,11 @@
                     <span class="chev"><Icon name={openEx === i ? "caret-down" : "caret-right"} size={12} /></span>
                     <span class="ex-status" style:color={ex.status >= 400 ? "var(--danger)" : ex.status >= 300 ? "var(--warn)" : "var(--ok)"}>{ex.status}</span>
                     <span class="ex-name">{ex.name}</span>
-                    {#if ex.when && Object.keys(ex.when).length}<span class="badge" title="Só responde quando a requisição bate">regras</span>{/if}
+                    {#if ex.when && Object.keys(ex.when).length}<span class="badge" title={t("Só responde quando a requisição bate")}>{t("regras")}</span>{/if}
                     {#if ex.delay_ms}<span class="badge">{ex.delay_ms} ms</span>{/if}
-                    <span class="ex-size">{ex.body.length} caracteres</span>
+                    <span class="ex-size">{tn(ex.body.length, "{n} caractere", "{n} caracteres")}</span>
                   </button>
-                  <button class="icon" title="Remover exemplo" onclick={() => { tab.examples.splice(i, 1); openEx = null; }} data-testid="example-remove-{i}">×</button>
+                  <button class="icon" title={t("Remover exemplo")} onclick={() => { tab.examples.splice(i, 1); openEx = null; }} data-testid="example-remove-{i}">×</button>
                   {#if openEx === i}
                     <div class="ex-body">
                       {#key tab.id + i}<ExampleEditor {ex} {pathNames} />{/key}
@@ -496,9 +497,9 @@
                 </li>
               {/each}
             </ul>
-            <p class="hint">O mock responde com o exemplo cujas regras batem, senão com o primeiro sem regras. Corpo aceita <code>{"{{request.params.id}}"}</code> e afins. Ctrl+S salva.</p>
+            <p class="hint">{t("O mock responde com o exemplo cujas regras batem, senão com o primeiro sem regras. Corpo aceita")} <code>{"{{request.params.id}}"}</code> {t("e afins. Ctrl+S salva.")}</p>
           {:else}
-            <p class="empty">Sem exemplos. Envie a requisição e use “Salvar como exemplo” na resposta.</p>
+            <p class="empty">{t("Sem exemplos. Envie a requisição e use “Salvar como exemplo” na resposta.")}</p>
           {/if}
         </div>
       {/if}

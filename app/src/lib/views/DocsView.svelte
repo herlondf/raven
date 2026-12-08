@@ -4,6 +4,7 @@
   import { store } from "$lib/store.svelte";
   import { api, saveDialog } from "$lib/api";
   import { methodColor } from "$lib/format";
+  import { t } from "$lib/i18n.svelte";
   import type { DocsPage } from "$lib/types";
 
   let page = $state<DocsPage | null>(null);
@@ -33,11 +34,11 @@
       e.preventDefault();
       const href = a.getAttribute("href") ?? "";
       if (href.startsWith("#")) go(href.slice(1));
-      else if (href) navigator.clipboard.writeText(href).then(() => store.toast("info", `Link copiado: ${href}`));
+      else if (href) navigator.clipboard.writeText(href).then(() => store.toast("info", t("Link copiado: {href}", { href })));
       return;
     }
     const h = el.closest("h2, h3, h4, h5, h6");
-    const item = page?.toc.find((t) => t.id === h?.id && t.method);
+    const item = page?.toc.find((x) => x.id === h?.id && x.method);
     if (item) {
       const path = pathOf(item.id);
       if (path) store.openRequest(path, false);
@@ -63,39 +64,39 @@
   async function exportAs(ext: "html" | "md") {
     const base = (store.docsTarget.split("/").pop() || store.workspace?.name || "api").replace(/[^\w.-]+/g, "-");
     const file = await saveDialog({
-      title: "Exportar documentação",
+      title: t("Exportar documentação"),
       defaultPath: `${base}.docs.${ext}`,
-      filters: [ext === "html" ? { name: "Página HTML", extensions: ["html"] } : { name: "Markdown", extensions: ["md"] }],
+      filters: [ext === "html" ? { name: t("Página HTML"), extensions: ["html"] } : { name: "Markdown", extensions: ["md"] }],
     });
     if (!file) return;
-    await store.attempt(() => api.exportDocs(store.docsTarget, file), `Documentação salva em ${file}`);
+    await store.attempt(() => api.exportDocs(store.docsTarget, file), t("Documentação salva em {file}", { file }));
   }
 </script>
 
 <div class="view" data-testid="docs-view">
   <header class="view-head">
     <Icon name="book" size={18} />
-    <h2>{page?.title ?? "Documentação"}</h2>
-    <span class="muted">{store.docsTarget ? `pasta ${store.docsTarget}` : "workspace inteiro"}</span>
+    <h2>{page?.title ?? t("Documentação")}</h2>
+    <span class="muted">{store.docsTarget ? t("pasta {name}", { name: store.docsTarget }) : t("workspace inteiro")}</span>
     <span class="spacer"></span>
     {#if store.docsTarget}
-      <button class="btn ghost" onclick={() => (store.docsTarget = "")} data-testid="docs-all">Ver tudo</button>
+      <button class="btn ghost" onclick={() => (store.docsTarget = "")} data-testid="docs-all">{t("Ver tudo")}</button>
     {/if}
     <button class="btn" onclick={() => exportAs("md")} data-testid="docs-export-md"><Icon name="export" size={14} />Markdown…</button>
-    <button class="btn primary" onclick={() => exportAs("html")} data-testid="docs-export-html"><Icon name="export" size={14} />Página HTML…</button>
+    <button class="btn primary" onclick={() => exportAs("html")} data-testid="docs-export-html"><Icon name="export" size={14} />{t("Página HTML…")}</button>
   </header>
   {#if error}
     <p class="err">{error}</p>
   {:else if page}
     <div class="layout">
-      <nav class="toc" aria-label="Índice">
-        {#each page.toc as t (t.id)}
-          <button class:req={!!t.method} class:cur={current === t.id} style:padding-left="{10 + t.depth * 14}px" onclick={() => go(t.id)} title={t.title}>
-            {#if t.method}<b class="m" style:color={methodColor(t.method)}>{t.method === "DELETE" ? "DEL" : t.method}</b>{:else}<Icon name="folder" size={13} />{/if}
-            <span>{t.title}</span>
+      <nav class="toc" aria-label={t("Índice")}>
+        {#each page.toc as e (e.id)}
+          <button class:req={!!e.method} class:cur={current === e.id} style:padding-left="{10 + e.depth * 14}px" onclick={() => go(e.id)} title={e.title}>
+            {#if e.method}<b class="m" style:color={methodColor(e.method)}>{e.method === "DELETE" ? "DEL" : e.method}</b>{:else}<Icon name="folder" size={13} />{/if}
+            <span>{e.title}</span>
           </button>
         {:else}
-          <p class="muted small">Sem requisições.</p>
+          <p class="muted small">{t("Sem requisições.")}</p>
         {/each}
       </nav>
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->

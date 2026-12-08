@@ -24,6 +24,7 @@
   import { countRequests } from "$lib/match";
   import { methodColor } from "$lib/format";
   import type { TreeNode } from "$lib/types";
+  import { t } from "$lib/i18n.svelte";
 
   let { node, depth = 0 }: { node: TreeNode; depth?: number } = $props();
 
@@ -45,25 +46,25 @@
     const items: MenuItem[] = [];
     if (node.kind === "folder") {
       items.push(
-        { label: "Nova requisição", icon: "file-plus", run: () => store.createRequestIn(p) },
-        { label: "Nova pasta", icon: "folder-plus", run: () => store.newFolderIn(p) },
-        { label: "Rodar testes da pasta", icon: "play", separator: true, run: () => store.runTarget(p) },
-        { label: "Variáveis, headers e scripts", icon: "settings", run: () => { store.folderPath = p; store.view = "folder"; } },
-        { label: "Exportar OpenAPI…", icon: "export", run: () => store.exportOpenapi(p) },
-        { label: "Ver documentação", icon: "book", run: () => store.showDocs(p) },
+        { label: t("Nova requisição"), icon: "file-plus", run: () => store.createRequestIn(p) },
+        { label: t("Nova pasta"), icon: "folder-plus", run: () => store.newFolderIn(p) },
+        { label: t("Rodar testes da pasta"), icon: "play", separator: true, run: () => store.runTarget(p) },
+        { label: t("Variáveis, headers e scripts"), icon: "settings", run: () => { store.folderPath = p; store.view = "folder"; } },
+        { label: t("Exportar OpenAPI…"), icon: "export", run: () => store.exportOpenapi(p) },
+        { label: t("Ver documentação"), icon: "book", run: () => store.showDocs(p) },
       );
     } else {
       items.push(
-        { label: "Abrir", icon: "arrow-up-right", shortcut: "Enter", run: () => store.openRequest(p) },
-        { label: "Rodar testes", icon: "play", run: () => store.runTarget(p) },
+        { label: t("Abrir"), icon: "arrow-up-right", shortcut: "Enter", run: () => store.openRequest(p) },
+        { label: t("Rodar testes"), icon: "play", run: () => store.runTarget(p) },
       );
     }
     items.push(
-      { label: "Renomear", icon: "pencil", shortcut: "F2", separator: true, run: () => store.renameItem(p, node.name) },
-      { label: "Duplicar", icon: "duplicate", shortcut: "Ctrl+D", run: () => store.duplicateItem(p) },
-      { label: "Mover para a raiz", icon: "folder", disabled: !p.includes("/"), run: () => store.moveItem(p, "") },
-      { label: "Copiar caminho", icon: "copy", run: () => navigator.clipboard.writeText(p) },
-      { label: "Apagar", icon: "trash", shortcut: "Del", danger: true, separator: true, run: () => store.deleteItem(p, node.name) },
+      { label: t("Renomear"), icon: "pencil", shortcut: "F2", separator: true, run: () => store.renameItem(p, node.name) },
+      { label: t("Duplicar"), icon: "duplicate", shortcut: "Ctrl+D", run: () => store.duplicateItem(p) },
+      { label: t("Mover para a raiz"), icon: "folder", disabled: !p.includes("/"), run: () => store.moveItem(p, "") },
+      { label: t("Copiar caminho"), icon: "copy", run: () => navigator.clipboard.writeText(p) },
+      { label: t("Apagar"), icon: "trash", shortcut: "Del", danger: true, separator: true, run: () => store.deleteItem(p, node.name) },
     );
     return items;
   }
@@ -152,12 +153,12 @@
       <span class="method" style:--m={methodColor(node.method)}>{node.method === "DELETE" ? "DEL" : node.method}</span>
       <span class="name"><Highlight text={node.name} query={store.treeFilter} /></span>
     {/if}
-    {#if mark}<span class="git-dot {mark}" title={mark === "untracked" || mark === "added" ? "Novo (fora do último commit)" : mark === "deleted" ? "Apagado" : "Alterado desde o último commit"}></span>{/if}
+    {#if mark}<span class="git-dot {mark}" title={mark === "untracked" || mark === "added" ? t("Novo (fora do último commit)") : mark === "deleted" ? t("Apagado") : t("Alterado desde o último commit")}></span>{/if}
     <button
       class="more"
       tabindex="-1"
       onclick={(e) => store.openMenu(e, menuItems())}
-      aria-label="Ações"
+      aria-label={t("Ações")}
       data-testid="tree-menu-{node.path}"><Icon name="more" size={16} /></button
     >
   </div>

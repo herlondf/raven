@@ -4,6 +4,7 @@
   import { store, toRequest } from "$lib/store.svelte";
   import { api } from "$lib/api";
   import { formatSize, formatTime, statusClass } from "$lib/format";
+  import { t, tn } from "$lib/i18n.svelte";
   import type { Comparison, DiffLine, HistoryEntry } from "$lib/types";
 
   type Mode = "history" | "envs";
@@ -131,50 +132,50 @@
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="backdrop" onclick={close}>
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="dialog" role="dialog" tabindex="-1" aria-modal="true" aria-label="Comparar respostas" bind:this={dialog} onkeydown={trap} onclick={(e) => e.stopPropagation()} data-testid="compare-dialog">
+    <div class="dialog" role="dialog" tabindex="-1" aria-modal="true" aria-label={t("Comparar respostas")} bind:this={dialog} onkeydown={trap} onclick={(e) => e.stopPropagation()} data-testid="compare-dialog">
       <header>
         <Icon name="switch" size={18} />
-        <h3>Comparar respostas</h3>
+        <h3>{t("Comparar respostas")}</h3>
         <span class="sub">{tab.name}</span>
         <span class="spacer"></span>
-        <button class="icon" onclick={close} aria-label="Fechar"><Icon name="x" size={16} /></button>
+        <button class="icon" onclick={close} aria-label={t("Fechar")}><Icon name="x" size={16} /></button>
       </header>
 
       <div class="bar">
-        <div class="segmented" role="radiogroup" aria-label="O que comparar">
-          <button role="radio" aria-checked={mode === "history"} onclick={() => setMode("history")} data-testid="compare-mode-history">Duas do histórico</button>
-          <button role="radio" aria-checked={mode === "envs"} onclick={() => setMode("envs")} data-testid="compare-mode-envs">Dois ambientes</button>
+        <div class="segmented" role="radiogroup" aria-label={t("O que comparar")}>
+          <button role="radio" aria-checked={mode === "history"} onclick={() => setMode("history")} data-testid="compare-mode-history">{t("Duas do histórico")}</button>
+          <button role="radio" aria-checked={mode === "envs"} onclick={() => setMode("envs")} data-testid="compare-mode-envs">{t("Dois ambientes")}</button>
         </div>
         {#if mode === "history"}
           {#if entries.length >= 2}
-            <select class="field" bind:value={histA} aria-label="Resposta A" data-testid="compare-a">
-              {#each entries as e (e.id)}<option value={e.id}>#{e.id} · {when(e.ts)} · {e.status ?? "erro"}</option>{/each}
+            <select class="field" bind:value={histA} aria-label={t("Resposta A")} data-testid="compare-a">
+              {#each entries as e (e.id)}<option value={e.id}>#{e.id} · {when(e.ts)} · {e.status ?? t("erro")}</option>{/each}
             </select>
             <Icon name="switch" size={14} />
-            <select class="field" bind:value={histB} aria-label="Resposta B" data-testid="compare-b">
-              {#each entries as e (e.id)}<option value={e.id}>#{e.id} · {when(e.ts)} · {e.status ?? "erro"}</option>{/each}
+            <select class="field" bind:value={histB} aria-label={t("Resposta B")} data-testid="compare-b">
+              {#each entries as e (e.id)}<option value={e.id}>#{e.id} · {when(e.ts)} · {e.status ?? t("erro")}</option>{/each}
             </select>
           {:else}
-            <span class="muted small">Envie a requisição pelo menos duas vezes para comparar.</span>
+            <span class="muted small">{t("Envie a requisição pelo menos duas vezes para comparar.")}</span>
           {/if}
         {:else if store.environments.length >= 2}
-          <select class="field" bind:value={envA} aria-label="Ambiente A" data-testid="compare-env-a">
+          <select class="field" bind:value={envA} aria-label={t("Ambiente A")} data-testid="compare-env-a">
             {#each store.environments as e (e)}<option value={e}>{e}</option>{/each}
           </select>
           <Icon name="switch" size={14} />
-          <select class="field" bind:value={envB} aria-label="Ambiente B" data-testid="compare-env-b">
+          <select class="field" bind:value={envB} aria-label={t("Ambiente B")} data-testid="compare-env-b">
             {#each store.environments as e (e)}<option value={e}>{e}</option>{/each}
           </select>
           <button class="btn primary" onclick={runEnvs} disabled={busy || envA === envB} data-testid="compare-run">
-            <Icon name="send" size={14} />{busy ? "Enviando…" : "Enviar nos dois"}
+            <Icon name="send" size={14} />{busy ? t("Enviando…") : t("Enviar nos dois")}
           </button>
         {:else}
-          <span class="muted small">Crie pelo menos dois ambientes para comparar.</span>
+          <span class="muted small">{t("Crie pelo menos dois ambientes para comparar.")}</span>
         {/if}
       </div>
       <div class="bar opts">
-        <label class="check"><input type="checkbox" bind:checked={sortKeys} /> ignorar ordem das chaves do JSON</label>
-        <label class="check"><input type="checkbox" bind:checked={onlyChanges} /> só as diferenças</label>
+        <label class="check"><input type="checkbox" bind:checked={sortKeys} /> {t("ignorar ordem das chaves do JSON")}</label>
+        <label class="check"><input type="checkbox" bind:checked={onlyChanges} /> {t("só as diferenças")}</label>
       </div>
 
       {#if error}
@@ -193,7 +194,7 @@
           {/each}
           <span class="verdict" class:same={result.same}>
             {#if result.same}
-              <Icon name="check-circle" size={15} /> Iguais
+              <Icon name="check-circle" size={15} /> {t("Iguais")}
             {:else}
               <span class="add">+{result.added}</span> <span class="del">−{result.removed}</span>
             {/if}
@@ -212,9 +213,9 @@
             </table>
           {/if}
           {#if !result.body.length}
-            <p class="muted small pad">Sem corpo nas duas respostas.</p>
+            <p class="muted small pad">{t("Sem corpo nas duas respostas.")}</p>
           {:else if result.same}
-            <p class="muted small pad">O corpo é igual{sortKeys ? " (sem contar a ordem das chaves)" : ""}.</p>
+            <p class="muted small pad">{sortKeys ? t("O corpo é igual (sem contar a ordem das chaves).") : t("O corpo é igual.")}</p>
           {/if}
           {#if !result.same || !onlyChanges}
             <div class="lines mono" data-sensitive>
@@ -224,14 +225,14 @@
                     <span class="n">{r.l.a ?? ""}</span><span class="n">{r.l.b ?? ""}</span><span class="sign">{r.l.op === "add" ? "+" : r.l.op === "del" ? "−" : ""}</span><span class="t">{r.l.text}</span>
                   </div>
                 {:else}
-                  <div class="ln gap">⋯ {r.gap} linha(s) iguais</div>
+                  <div class="ln gap">⋯ {tn(r.gap, "{n} linha igual", "{n} linhas iguais")}</div>
                 {/if}
               {/each}
             </div>
           {/if}
         </div>
       {:else if mode === "envs"}
-        <p class="hint pad">Manda a requisição nos dois ambientes (as duas vão para o histórico) e mostra o que mudou.</p>
+        <p class="hint pad">{t("Manda a requisição nos dois ambientes (as duas vão para o histórico) e mostra o que mudou.")}</p>
       {/if}
     </div>
   </div>

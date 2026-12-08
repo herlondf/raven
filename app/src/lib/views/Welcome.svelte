@@ -6,6 +6,7 @@
   import { baseName } from "$lib/format";
   import { fuzzy } from "$lib/match";
   import { createSample } from "$lib/sample";
+  import { t } from "$lib/i18n.svelte";
 
   let query = $state("");
 
@@ -17,7 +18,7 @@
   );
 
   async function open() {
-    const dir = await pickFolder("Abrir workspace (pasta com raven.yaml)");
+    const dir = await pickFolder(t("Abrir workspace (pasta com raven.yaml)"));
     if (dir) await store.openWorkspace(dir);
   }
 
@@ -25,30 +26,30 @@
   async function newWorkspace(title: string, suggested?: string): Promise<boolean> {
     const dir = await pickFolder(title);
     if (!dir) return false;
-    const name = await store.ask("Nome do workspace", suggested ?? baseName(dir), "Criar");
+    const name = await store.ask(t("Nome do workspace"), suggested ?? baseName(dir), t("Criar"));
     if (!name) return false;
     await store.createWorkspace(dir, name);
     return !!store.workspace;
   }
 
   async function create() {
-    await newWorkspace("Pasta do novo workspace");
+    await newWorkspace(t("Pasta do novo workspace"));
   }
 
   async function importAny() {
-    const file = await pickImport("Importar: Postman, OpenAPI, Insomnia ou HAR");
+    const file = await pickImport(t("Importar: Postman, OpenAPI, Insomnia ou HAR"));
     if (!file) return;
     const name = baseName(file).replace(/\.(postman_collection|postman_environment|openapi|swagger)?\.(json|ya?ml|har)$/i, "");
-    if (!(await newWorkspace("Pasta do workspace que vai receber a importação", name))) return;
+    if (!(await newWorkspace(t("Pasta do workspace que vai receber a importação"), name))) return;
     await store.importInto(file);
   }
 
   async function sample() {
-    if (!(await newWorkspace("Pasta para o workspace de exemplo", "Exemplo"))) return;
+    if (!(await newWorkspace(t("Pasta para o workspace de exemplo"), t("Exemplo")))) return;
     await store.attempt(async () => {
-      await createSample();
-      await store.setEnvironment("exemplo");
-    }, "Workspace de exemplo pronto. Abra “Listar posts” e envie.");
+      const env = await createSample();
+      await store.setEnvironment(env);
+    }, t("Workspace de exemplo pronto. Abra “Listar posts” e envie."));
   }
 
   async function forget(path: string) {
@@ -63,6 +64,7 @@
     return path.replace(/[\\/][^\\/]+[\\/]?$/, "").replace(/^\/(home|Users)\/[^/]+/, "~");
   }
 
+  // Textos em português aqui; traduzidos na hora de desenhar com t().
   const actions = [
     { id: "open", icon: "folder-open", title: "Abrir workspace", desc: "Uma pasta com raven.yaml", run: open },
     { id: "create", icon: "folder-plus", title: "Criar workspace", desc: "Collections em YAML, prontas para o git", run: create },
@@ -77,7 +79,7 @@
       <img src="/favicon.svg" alt="" class="logo" />
       <div>
         <h1>Raven</h1>
-        <p class="tag">Cliente de API. Sem conta, sem nuvem, sem propaganda. Suas collections são arquivos.</p>
+        <p class="tag">{t("Cliente de API. Sem conta, sem nuvem, sem propaganda. Suas collections são arquivos.")}</p>
       </div>
     </header>
 
@@ -85,19 +87,19 @@
       {#each actions as a (a.id)}
         <button class="action card" class:primary={a.id === "open"} onclick={a.run} data-testid="welcome-{a.id}">
           <span class="a-icon"><Icon name={a.icon} size={22} /></span>
-          <span class="a-title">{a.title}</span>
-          <span class="a-desc">{a.desc}</span>
+          <span class="a-title">{t(a.title)}</span>
+          <span class="a-desc">{t(a.desc)}</span>
         </button>
       {/each}
     </div>
 
     <section class="recent">
       <div class="r-head">
-        <h2>Recentes</h2>
+        <h2>{t("Recentes")}</h2>
         {#if store.recent.length > 4}
           <label class="search">
             <Icon name="search" size={14} />
-            <input bind:value={query} placeholder="Buscar workspace" spellcheck="false" data-testid="recent-search" />
+            <input bind:value={query} placeholder={t("Buscar workspace")} spellcheck="false" data-testid="recent-search" />
           </label>
         {/if}
       </div>
@@ -113,24 +115,24 @@
                 </span>
                 <span class="go"><Icon name="caret-right" size={14} /></span>
               </button>
-              <button class="icon forget" title="Tirar da lista (não apaga a pasta)" aria-label="Tirar da lista" onclick={() => forget(path)}><Icon name="x" size={14} /></button>
+              <button class="icon forget" title={t("Tirar da lista (não apaga a pasta)")} aria-label={t("Tirar da lista")} onclick={() => forget(path)}><Icon name="x" size={14} /></button>
             </li>
           {:else}
-            <li class="none">Nenhum workspace com “{query}”.</li>
+            <li class="none">{t("Nenhum workspace com “{busca}”.", { busca: query })}</li>
           {/each}
         </ul>
       {:else}
         <div class="empty-recent">
-          <p>Nenhum workspace aberto ainda.</p>
-          <button class="btn" onclick={sample} data-testid="welcome-sample"><Icon name="sparkle" size={15} />Criar um workspace de exemplo</button>
+          <p>{t("Nenhum workspace aberto ainda.")}</p>
+          <button class="btn" onclick={sample} data-testid="welcome-sample"><Icon name="sparkle" size={15} />{t("Criar um workspace de exemplo")}</button>
         </div>
       {/if}
     </section>
 
     <footer>
-      <span><kbd>Ctrl</kbd> <kbd>K</kbd> comandos</span>
-      <span><kbd>Ctrl</kbd> <kbd>T</kbd> requisição avulsa</span>
-      {#if store.recent.length}<button class="link" onclick={sample}>criar workspace de exemplo</button>{/if}
+      <span><kbd>Ctrl</kbd> <kbd>K</kbd> {t("comandos")}</span>
+      <span><kbd>Ctrl</kbd> <kbd>T</kbd> {t("requisição avulsa")}</span>
+      {#if store.recent.length}<button class="link" onclick={sample}>{t("criar workspace de exemplo")}</button>{/if}
     </footer>
   </div>
 </div>

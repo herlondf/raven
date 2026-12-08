@@ -7,6 +7,7 @@
   import { api, saveDialog } from "$lib/api";
   import { queryJson } from "$lib/jpath";
   import { formatSize, formatTime, prettyJson, statusClass } from "$lib/format";
+  import { tError, t, tn } from "$lib/i18n.svelte";
 
   let {
     outcome,
@@ -74,7 +75,7 @@
     }
   });
   const shownBody = $derived(mode === "raw" ? (response?.body ?? "") : isJson ? filtered.text : response?.body ? prettyJson(response.body) : "");
-  const passed = $derived(outcome?.tests.filter((t) => t.passed).length ?? 0);
+  const passed = $derived(outcome?.tests.filter((r) => r.passed).length ?? 0);
   const total = $derived(outcome?.tests.length ?? 0);
   const previewSrc = $derived.by(() => {
     if (!response) return "";
@@ -126,18 +127,18 @@
   async function saveToFile() {
     if (!response) return;
     const ext = isJson ? "json" : isHtml ? "html" : (contentType.split("/")[1]?.split(";")[0] ?? "txt");
-    const path = await saveDialog({ title: "Salvar resposta", defaultPath: `resposta.${ext}` });
+    const path = await saveDialog({ title: t("Salvar resposta"), defaultPath: `resposta.${ext}` });
     if (!path) return;
     await store.attempt(
       () => api.saveFile(path, response.body_base64 ? null : shownBody, response.body_base64 ?? null),
-      `Salvo em ${path}`,
+      t("Salvo em {path}", { path }),
     );
   }
 
   async function saveVar(name: string, value: string) {
     const env = store.activeEnv;
     if (!env) return;
-    const key = await store.ask(`Nome da variável no ambiente "${env}"`, name, "Guardar");
+    const key = await store.ask(t("Nome da variável no ambiente \"{env}\"", { env }), name, t("Guardar"));
     if (!key) return;
     await store.attempt(async () => {
       const e = await api.readEnvironment(env);
@@ -145,7 +146,7 @@
       if (existing) existing.value = value;
       else e.variables.push({ key, value, secret: /token|secret|senha|password|key/i.test(key) });
       await api.saveEnvironment(e);
-    }, `{{${key}}} guardada no ambiente "${env}"`);
+    }, t("{var} guardada no ambiente \"{env}\"", { var: `{{${key}}}`, env }));
   }
 
   function addTest(expr: string, value: unknown) {
@@ -160,16 +161,16 @@
   {#if sending}
     <div class="sending" class:over={!!outcome}>
       <span class="spinner" aria-hidden="true"></span>
-      <span>Enviando… <span class="mono">{(elapsed / 1000).toFixed(1)}s</span></span>
-      {#if onCancel}<button class="btn danger" onclick={onCancel} data-testid="response-cancel"><Icon name="stop" size={14} />Cancelar</button>{/if}
+      <span>{t("Enviando…")} <span class="mono">{(elapsed / 1000).toFixed(1)}s</span></span>
+      {#if onCancel}<button class="btn danger" onclick={onCancel} data-testid="response-cancel"><Icon name="stop" size={14} />{t("Cancelar")}</button>{/if}
     </div>
   {/if}
   {#if !outcome}
     {#if !sending}
       <div class="placeholder">
         <Icon name="send" size={34} />
-        <p>A resposta aparece aqui.</p>
-        <p class="keys"><kbd>Ctrl</kbd> <kbd>Enter</kbd> envia · <kbd>Ctrl</kbd> <kbd>S</kbd> salva · <kbd>Ctrl</kbd> <kbd>K</kbd> comandos</p>
+        <p>{t("A resposta aparece aqui.")}</p>
+        <p class="keys"><kbd>Ctrl</kbd> <kbd>Enter</kbd> {t("envia")} · <kbd>Ctrl</kbd> <kbd>S</kbd> {t("salva")} · <kbd>Ctrl</kbd> <kbd>K</kbd> {t("comandos")}</p>
       </div>
     {/if}
   {:else}
@@ -179,72 +180,72 @@
           {response.status}
           {response.status_text}
         </span>
-        <span class="chip" title="Tempo até o corpo inteiro chegar" data-testid="response-time"><Icon name="clock" size={13} />{formatTime(response.elapsed_ms)}</span>
-        <span class="chip" title="Tamanho do corpo" data-testid="response-size"><Icon name="database" size={13} />{formatSize(response.size)}</span>
+        <span class="chip" title={t("Tempo até o corpo inteiro chegar")} data-testid="response-time"><Icon name="clock" size={13} />{formatTime(response.elapsed_ms)}</span>
+        <span class="chip" title={t("Tamanho do corpo")} data-testid="response-size"><Icon name="database" size={13} />{formatSize(response.size)}</span>
       {:else}
-        <span class="status server-error" data-testid="response-status">Sem resposta</span>
+        <span class="status server-error" data-testid="response-status">{t("Sem resposta")}</span>
       {/if}
       {#if total}
         <button class="tests-badge" class:fail={passed < total} onclick={() => (tab = "tests")} data-testid="response-tests-summary">
-          <Icon name={passed < total ? "x-circle" : "check-circle"} size={13} />{passed}/{total} testes
+          <Icon name={passed < total ? "x-circle" : "check-circle"} size={13} />{t("{passed}/{total} testes", { passed, total })}
         </button>
       {/if}
       {#if outcome.environment}<span class="chip"><Icon name="globe" size={13} />{outcome.environment}</span>{/if}
       <span class="spacer"></span>
       {#if response && canSaveExample}
-        <button class="btn ghost small" onclick={onSaveExample} title="O mock server passa a responder com ela" data-testid="response-save-example"><Icon name="plus-circle" size={14} />Salvar como exemplo</button>
+        <button class="btn ghost small" onclick={onSaveExample} title={t("O mock server passa a responder com ela")} data-testid="response-save-example"><Icon name="plus-circle" size={14} />{t("Salvar como exemplo")}</button>
       {/if}
     </header>
 
     {#if outcome.error}
-      <div class="error" role="alert" data-testid="response-error"><Icon name="warning" size={15} /><span>{outcome.error}</span></div>
+      <div class="error" role="alert" data-testid="response-error"><Icon name="warning" size={15} /><span>{tError(outcome.error)}</span></div>
     {/if}
 
     <div class="tabs" role="tablist">
-      <button role="tab" aria-selected={tab === "body"} onclick={() => (tab = "body")} data-testid="response-tab-body">Corpo</button>
+      <button role="tab" aria-selected={tab === "body"} onclick={() => (tab = "body")} data-testid="response-tab-body">{t("Corpo")}</button>
       <button role="tab" aria-selected={tab === "headers"} onclick={() => (tab = "headers")} data-testid="response-tab-headers">
         Headers{#if response}<span class="count">{response.headers.length}</span>{/if}
       </button>
       <button role="tab" aria-selected={tab === "tests"} onclick={() => (tab = "tests")} data-testid="response-tab-tests">
-        Testes{#if total}<span class="count">{passed}/{total}</span>{/if}
+        {t("Testes")}{#if total}<span class="count">{passed}/{total}</span>{/if}
       </button>
       <button role="tab" aria-selected={tab === "console"} onclick={() => (tab = "console")} data-testid="response-tab-console">
         Console{#if outcome.logs.length}<span class="count">{outcome.logs.length}</span>{/if}
       </button>
-      <button role="tab" aria-selected={tab === "sent"} onclick={() => (tab = "sent")} data-testid="response-tab-sent">Enviada</button>
+      <button role="tab" aria-selected={tab === "sent"} onclick={() => (tab = "sent")} data-testid="response-tab-sent">{t("Enviada")}</button>
     </div>
 
     <div class="content">
       {#if tab === "body"}
         {#if response?.body || response?.body_base64}
           <div class="body-bar">
-            <div class="segmented" role="radiogroup" aria-label="Como mostrar o corpo">
-              <button role="radio" aria-checked={mode === "pretty"} disabled={binary} onclick={() => (mode = "pretty")} data-testid="body-view-pretty">Formatado</button>
-              {#if isJson}<button role="radio" aria-checked={mode === "tree"} onclick={() => (mode = "tree")} data-testid="body-view-tree">Árvore</button>{/if}
-              <button role="radio" aria-checked={mode === "raw"} disabled={binary} onclick={() => (mode = "raw")} data-testid="body-view-raw">Bruto</button>
-              {#if canPreview}<button role="radio" aria-checked={mode === "preview"} onclick={() => (mode = "preview")} data-testid="body-view-preview">Prévia</button>{/if}
+            <div class="segmented" role="radiogroup" aria-label={t("Como mostrar o corpo")}>
+              <button role="radio" aria-checked={mode === "pretty"} disabled={binary} onclick={() => (mode = "pretty")} data-testid="body-view-pretty">{t("Formatado")}</button>
+              {#if isJson}<button role="radio" aria-checked={mode === "tree"} onclick={() => (mode = "tree")} data-testid="body-view-tree">{t("Árvore")}</button>{/if}
+              <button role="radio" aria-checked={mode === "raw"} disabled={binary} onclick={() => (mode = "raw")} data-testid="body-view-raw">{t("Bruto")}</button>
+              {#if canPreview}<button role="radio" aria-checked={mode === "preview"} onclick={() => (mode = "preview")} data-testid="body-view-preview">{t("Prévia")}</button>{/if}
             </div>
             {#if isJson && mode !== "raw" && mode !== "preview"}
               <label class="filter" class:bad={!!filtered.error}>
                 <Icon name="funnel" size={13} />
-                <input bind:this={filterInput} bind:value={filter} placeholder="Filtrar: $.data[0].id  ·  .itens[].nome  ·  $..id" spellcheck="false" data-testid="body-filter" />
+                <input bind:this={filterInput} bind:value={filter} placeholder={t("Filtrar: $.data[0].id  ·  .itens[].nome  ·  $..id")} spellcheck="false" data-testid="body-filter" />
                 {#if filter}
-                  <span class="fcount">{filtered.error ? "inválido" : `${filtered.count} achado(s)`}</span>
-                  <button class="clear" onclick={() => (filter = "")} aria-label="Limpar filtro"><Icon name="x" size={12} /></button>
+                  <span class="fcount">{filtered.error ? t("inválido") : tn(filtered.count ?? 0, "{n} achado", "{n} achados")}</span>
+                  <button class="clear" onclick={() => (filter = "")} aria-label={t("Limpar filtro")}><Icon name="x" size={12} /></button>
                 {/if}
               </label>
             {/if}
             <span class="spacer"></span>
             {#if mode === "pretty" || mode === "raw"}
-              <button class="icon" title="Buscar (Ctrl+F)" onclick={() => editor?.openSearch()} data-testid="response-search"><Icon name="search" size={15} /></button>
+              <button class="icon" title={t("Buscar (Ctrl+F)")} onclick={() => editor?.openSearch()} data-testid="response-search"><Icon name="search" size={15} /></button>
             {/if}
-            <button class="icon" title={copied ? "Copiado" : "Copiar"} onclick={copyBody} disabled={binary} data-testid="response-copy"><Icon name={copied ? "check" : "copy"} size={15} /></button>
-            <button class="icon" title="Salvar em arquivo" onclick={saveToFile} data-testid="response-save-file"><Icon name="save" size={15} /></button>
+            <button class="icon" title={copied ? t("Copiado") : t("Copiar")} onclick={copyBody} disabled={binary} data-testid="response-copy"><Icon name={copied ? "check" : "copy"} size={15} /></button>
+            <button class="icon" title={t("Salvar em arquivo")} onclick={saveToFile} data-testid="response-save-file"><Icon name="save" size={15} /></button>
           </div>
           {#if mode === "tree" && isJson}
             <div class="tree" role="tree" data-sensitive data-testid="response-tree">
               {#if treeView.value === undefined}
-                <p class="empty">O filtro não achou nada.</p>
+                <p class="empty">{t("O filtro não achou nada.")}</p>
               {:else}
                 <JsonTree value={treeView.value} prefix={treeView.prefix} onFilter={(p) => (filter = p)} onSaveVar={saveVar} onAddTest={addTest} />
               {/if}
@@ -252,15 +253,15 @@
           {:else if mode === "preview"}
             <div class="preview" data-sensitive data-testid="response-preview">
               {#if isHtml && !binary}
-                <iframe title="Prévia da resposta" sandbox="" srcdoc={response.body}></iframe>
+                <iframe title={t("Prévia da resposta")} sandbox="" srcdoc={response.body}></iframe>
               {:else if isPdf}
-                <iframe title="Prévia do PDF" src={previewSrc}></iframe>
+                <iframe title={t("Prévia do PDF")} src={previewSrc}></iframe>
               {:else}
-                <div class="img"><img src={previewSrc} alt="Imagem da resposta" /></div>
+                <div class="img"><img src={previewSrc} alt={t("Imagem da resposta")} /></div>
               {/if}
             </div>
           {:else if binary}
-            <p class="empty">Corpo binário ({contentType || "sem tipo"}, {formatSize(response.size)}). Use “Salvar em arquivo”.</p>
+            <p class="empty">{t("Corpo binário ({type}, {size}). Use “Salvar em arquivo”.", { type: contentType || t("sem tipo"), size: formatSize(response.size) })}</p>
           {:else}
             {#key shownBody}
               <div class="body-wrap" data-sensitive>
@@ -269,7 +270,7 @@
             {/key}
           {/if}
         {:else}
-          <p class="empty">{response ? "Resposta sem corpo." : "—"}</p>
+          <p class="empty">{response ? t("Resposta sem corpo.") : "—"}</p>
         {/if}
       {:else if tab === "headers"}
         {#if response}
@@ -284,22 +285,22 @@
       {:else if tab === "tests"}
         {#if total}
           <ul class="tests" data-testid="response-tests">
-            {#each outcome.tests as t, i (i)}
-              <li class:fail={!t.passed} data-testid="test-result-{i}">
-                <span class="mark"><Icon name={t.passed ? "check-circle" : "x-circle"} size={16} /></span>
-                <span class="tname">{t.name}</span>
-                {#if t.error && !t.passed}<span class="terr mono">{t.error}</span>{/if}
+            {#each outcome.tests as tr, i (i)}
+              <li class:fail={!tr.passed} data-testid="test-result-{i}">
+                <span class="mark"><Icon name={tr.passed ? "check-circle" : "x-circle"} size={16} /></span>
+                <span class="tname">{tr.name}</span>
+                {#if tr.error && !tr.passed}<span class="terr mono">{tr.error}</span>{/if}
               </li>
             {/each}
           </ul>
         {:else}
-          <p class="empty">Nenhum teste. Use <code>expect(res.status).toBe(200)</code> no pós-script, ou “Criar teste” num valor da Árvore.</p>
+          <p class="empty">{t("Nenhum teste. Use")} <code>expect(res.status).toBe(200)</code> {t("no pós-script, ou “Criar teste” num valor da Árvore.")}</p>
         {/if}
       {:else if tab === "console"}
         {#if outcome.logs.length}
           <pre class="mono logs" data-testid="response-logs">{outcome.logs.join("\n")}</pre>
         {:else}
-          <p class="empty">Nada no console. Use <code>console.log()</code> nos scripts.</p>
+          <p class="empty">{t("Nada no console. Use")} <code>console.log()</code> {t("nos scripts.")}</p>
         {/if}
       {:else if outcome.sent}
         <div class="sent" data-sensitive>
@@ -314,7 +315,7 @@
           {#if outcome.sent.body}<pre class="mono">{outcome.sent.body}</pre>{/if}
         </div>
       {:else}
-        <p class="empty">A requisição não chegou a sair.</p>
+        <p class="empty">{t("A requisição não chegou a sair.")}</p>
       {/if}
     </div>
   {/if}

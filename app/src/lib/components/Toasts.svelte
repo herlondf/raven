@@ -1,27 +1,28 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
   import { store } from "$lib/store.svelte";
+  import { t } from "$lib/i18n.svelte";
 
   const ICON = { ok: "check-circle", error: "warning", info: "info" } as const;
 </script>
 
 <div class="toasts" aria-live="polite">
-  {#each store.toasts as t (t.id)}
-    <div class="toast {t.kind}" role={t.kind === "error" ? "alert" : "status"} data-testid="toast-{t.kind}">
-      <span class="ic"><Icon name={ICON[t.kind]} size={17} /></span>
-      <span class="text">{t.text}</span>
-      {#if t.action}
-        {@const action = t.action}
+  {#each store.toasts as toast (toast.id)}
+    <div class="toast {toast.kind}" role={toast.kind === "error" ? "alert" : "status"} data-testid="toast-{toast.kind}">
+      <span class="ic"><Icon name={ICON[toast.kind]} size={17} /></span>
+      <span class="text">{toast.text}</span>
+      {#if toast.action}
+        {@const action = toast.action}
         <button
           class="action"
           onclick={() => {
-            store.dismiss(t.id);
+            store.dismiss(toast.id);
             action.run();
           }}
           data-testid="toast-action">{action.label}</button
         >
       {/if}
-      <button class="close" onclick={() => store.dismiss(t.id)} aria-label="Fechar"><Icon name="x" size={13} /></button>
+      <button class="close" onclick={() => store.dismiss(toast.id)} aria-label={t("Fechar")}><Icon name="x" size={13} /></button>
     </div>
   {/each}
 </div>

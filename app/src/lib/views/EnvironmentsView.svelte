@@ -3,6 +3,7 @@
   import { untrack } from "svelte";
   import { store } from "$lib/store.svelte";
   import { api } from "$lib/api";
+  import { t } from "$lib/i18n.svelte";
   import type { EnvVar } from "$lib/types";
 
   let vars = $state<EnvVar[]>([]);
@@ -47,12 +48,12 @@
   async function save() {
     if (!store.envSelected) return;
     const env = { name: store.envSelected, variables: clean(vars) };
-    const ok = await store.attempt(() => api.saveEnvironment(env), "Ambiente salvo");
+    const ok = await store.attempt(() => api.saveEnvironment(env), t("Ambiente salvo"));
     if (ok !== undefined) saved = JSON.stringify(env.variables);
   }
 
   async function create() {
-    const name = await store.ask("Nome do ambiente (ex.: dev, homolog, prod)", "", "Criar");
+    const name = await store.ask(t("Nome do ambiente (ex.: dev, homolog, prod)"), "", t("Criar"));
     if (!name) return;
     const slug = name.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "-");
     const ok = await store.attempt(() => api.saveEnvironment({ name: slug, variables: [] }));
@@ -64,15 +65,15 @@
 
   async function remove() {
     const name = store.envSelected;
-    if (!name || !(await store.confirm(`Apagar o ambiente "${name}"?`, "Apagar"))) return;
+    if (!name || !(await store.confirm(t("Apagar o ambiente \"{name}\"?", { name }), t("Apagar")))) return;
     await store.attempt(() => api.deleteEnvironment(name));
   }
 </script>
 
 <div class="view" data-testid="environments-view">
   <header class="view-head">
-    <h2>Ambientes</h2>
-    <button class="btn" onclick={create} data-testid="env-create">Novo ambiente</button>
+    <h2>{t("Ambientes")}</h2>
+    <button class="btn" onclick={create} data-testid="env-create">{t("Novo ambiente")}</button>
   </header>
 
   <div class="layout">
@@ -81,11 +82,11 @@
         <li>
           <button class:selected={env === store.envSelected} onclick={() => (store.envSelected = env)} data-testid="env-item-{env}">
             {env}
-            {#if env === store.activeEnv}<span class="badge">ativo</span>{/if}
+            {#if env === store.activeEnv}<span class="badge">{t("ativo")}</span>{/if}
           </button>
         </li>
       {:else}
-        <li class="empty">Nenhum ambiente.</li>
+        <li class="empty">{t("Nenhum ambiente.")}</li>
       {/each}
     </ul>
 
@@ -95,41 +96,40 @@
           <strong>{store.envSelected}</strong>
           <span class="spacer"></span>
           {#if store.envSelected !== store.activeEnv}
-            <button class="btn" onclick={() => store.setEnvironment(store.envSelected)} data-testid="env-activate">Usar este</button>
+            <button class="btn" onclick={() => store.setEnvironment(store.envSelected)} data-testid="env-activate">{t("Usar este")}</button>
           {/if}
           <label class="check" class:hidden={store.recording}>
-            <input type="checkbox" bind:checked={reveal} data-testid="env-reveal" /> mostrar segredos
+            <input type="checkbox" bind:checked={reveal} data-testid="env-reveal" /> {t("mostrar segredos")}
           </label>
-          <button class="btn danger-text" onclick={remove} data-testid="env-delete">Apagar</button>
-          <button class="btn primary" onclick={save} disabled={!dirty} data-testid="env-save">Salvar</button>
+          <button class="btn danger-text" onclick={remove} data-testid="env-delete">{t("Apagar")}</button>
+          <button class="btn primary" onclick={save} disabled={!dirty} data-testid="env-save">{t("Salvar")}</button>
         </div>
-        <div class="grid head-row"><span>Variável</span><span>Valor</span><span title="Fica em .secret.yaml, fora do git">Secreta</span><span></span></div>
+        <div class="grid head-row"><span>{t("Variável")}</span><span>{t("Valor")}</span><span title={t("Fica em .secret.yaml, fora do git")}>{t("Secreta")}</span><span></span></div>
         {#each vars as v, i (i)}
           <div class="grid">
-            <input class="field mono" placeholder="nome" bind:value={v.key} spellcheck="false" data-testid="env-key-{i}" />
+            <input class="field mono" placeholder={t("nome")} bind:value={v.key} spellcheck="false" data-testid="env-key-{i}" />
             <input
               class="field mono"
-              placeholder="valor"
+              placeholder={t("valor")}
               type={v.secret && (!reveal || store.recording) ? "password" : "text"}
               bind:value={v.value}
               spellcheck="false"
               data-sensitive={v.secret ? "" : undefined}
               data-testid="env-value-{i}"
             />
-            <input type="checkbox" bind:checked={v.secret} title="Secreta" data-testid="env-secret-{i}" />
-            <button class="icon" disabled={i === vars.length - 1} onclick={() => vars.splice(i, 1)} aria-label="Remover" data-testid="env-remove-{i}">×</button>
+            <input type="checkbox" bind:checked={v.secret} title={t("Secreta")} data-testid="env-secret-{i}" />
+            <button class="icon" disabled={i === vars.length - 1} onclick={() => vars.splice(i, 1)} aria-label={t("Remover")} data-testid="env-remove-{i}">×</button>
           </div>
         {/each}
         <p class="hint">
-          Use <code>{"{{nome}}"}</code> em URL, headers e corpo. Variáveis secretas ficam em
-          <code>environments/{store.envSelected}.secret.yaml</code>, que o git ignora. Scripts que criam variáveis novas
-          (<code>env.set</code>) gravam lá também.
+          {t("Use")} <code>{"{{nome}}"}</code> {t("em URL, headers e corpo. Variáveis secretas ficam em")}
+          <code>environments/{store.envSelected}.secret.yaml</code>{t(", que o git ignora. Scripts que criam variáveis novas")}
+          (<code>env.set</code>) {t("gravam lá também.")}
         </p>
       </section>
     {:else}
-      <EmptyState icon="environments" title="Nenhum ambiente ainda">
-        Um ambiente guarda variáveis como <code>{"{{base_url}}"}</code> e <code>{"{{token}}"}</code>. Crie um para trocar
-        de dev para produção com um clique.
+      <EmptyState icon="environments" title={t("Nenhum ambiente ainda")}>
+        {t("Um ambiente guarda variáveis como")} <code>{"{{base_url}}"}</code> {t("e")} <code>{"{{token}}"}</code>. {t("Crie um para trocar de dev para produção com um clique.")}
       </EmptyState>
     {/if}
   </div>

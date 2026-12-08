@@ -1,6 +1,7 @@
 <script lang="ts">
   import { store } from "$lib/store.svelte";
   import { api } from "$lib/api";
+  import { t } from "$lib/i18n.svelte";
   import { formatClock, methodColor, prettyJson } from "$lib/format";
 
   let port = $state<number | null>(null);
@@ -28,15 +29,15 @@
 <div class="view" data-testid="webhook-view">
   <header class="view-head">
     <h2>Webhooks</h2>
-    <span class="pill" class:on={w?.running} data-testid="webhook-state">{w?.running ? "ouvindo" : "desligado"}</span>
+    <span class="pill" class:on={w?.running} data-testid="webhook-state">{w?.running ? t("ouvindo") : t("desligado")}</span>
     {#if w?.url}<code class="url" data-testid="webhook-url">{w.url}</code>{/if}
     <span class="spacer"></span>
-    {#if store.webhookEvents.length}<button class="btn" onclick={clear} data-testid="webhook-clear">Limpar</button>{/if}
+    {#if store.webhookEvents.length}<button class="btn" onclick={clear} data-testid="webhook-clear">{t("Limpar")}</button>{/if}
     {#if w?.running}
-      <button class="btn" onclick={() => store.attempt(() => api.stopWebhook())} data-testid="webhook-stop">Desligar</button>
+      <button class="btn" onclick={() => store.attempt(() => api.stopWebhook())} data-testid="webhook-stop">{t("Desligar")}</button>
     {:else}
-      <input class="field port" type="number" min="0" max="65535" placeholder="porta" bind:value={port} data-testid="webhook-port" />
-      <button class="btn primary" onclick={start} data-testid="webhook-start">Ligar</button>
+      <input class="field port" type="number" min="0" max="65535" placeholder={t("porta")} bind:value={port} data-testid="webhook-port" />
+      <button class="btn primary" onclick={start} data-testid="webhook-start">{t("Ligar")}</button>
     {/if}
   </header>
   <div class="layout">
@@ -51,8 +52,8 @@
         </li>
       {:else}
         <li class="empty">
-          Aceita qualquer método e caminho e mostra o que chegou. Serviço de fora (GitHub, Stripe) não alcança o
-          localhost: use um túnel (<code>cloudflared</code>, <code>ngrok</code>).
+          {t("Aceita qualquer método e caminho e mostra o que chegou. Serviço de fora (GitHub, Stripe) não alcança o localhost: use um túnel")}
+          (<code>cloudflared</code>, <code>ngrok</code>).
         </li>
       {/each}
     </ul>
@@ -64,7 +65,7 @@
             {#each ev.headers as h, i (i)}<tr><th>{h.name}</th><td class="mono">{h.value}</td></tr>{/each}
           </tbody>
         </table>
-        <pre class="mono">{prettyJson(ev.body) || "(sem corpo)"}</pre>
+        <pre class="mono">{prettyJson(ev.body) || t("(sem corpo)")}</pre>
       </section>
     {/if}
   </div>

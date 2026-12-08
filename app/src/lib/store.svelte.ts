@@ -5,6 +5,7 @@ import { pathParams } from "./query";
 import { listen } from "@tauri-apps/api/event";
 import { api, saveDialog } from "./api";
 import { recordFrom, rowsFrom } from "./format";
+import { tError, t } from "./i18n.svelte";
 import type {
   GitFileState,
   GitStatus,
@@ -376,7 +377,7 @@ class Store {
     });
   }
 
-  async confirm(title: string, okLabel = "Confirmar", danger = true): Promise<boolean> {
+  async confirm(title: string, okLabel = t("Confirmar"), danger = true): Promise<boolean> {
     const r = await new Promise<string | null>((resolve) => {
       this.dialog = { kind: "confirm", title, value: "", okLabel, danger, resolve };
     });
@@ -391,7 +392,7 @@ class Store {
 
   toast(kind: Toast["kind"], text: string, action?: Toast["action"]) {
     const id = ++seq;
-    this.toasts.push({ id, kind, text, action });
+    this.toasts.push({ id, kind, text: kind === "error" ? tError(text) : text, action });
     setTimeout(() => this.dismiss(id), kind === "error" || action ? 9000 : 4000);
   }
 
@@ -461,7 +462,7 @@ class Store {
         this.cookieVersion++;
         break;
       case "oauth_login":
-        this.toast("info", "Abri o login no navegador. Se não abriu, o link foi copiado.");
+        this.toast("info", t("Abri o login no navegador. Se não abriu, o link foi copiado."));
         navigator.clipboard.writeText(e.url).catch(() => {});
         break;
       case "git_changed":
@@ -526,7 +527,7 @@ class Store {
       case "monitor_result": {
         this.monitors = await api.monitors().catch(() => this.monitors);
         const r = e.result;
-        if (!r.passed) this.toast("error", `Monitor "${r.monitor}" falhou: ${r.summary ?? ""}`);
+        if (!r.passed) this.toast("error", t("Monitor \"{nome}\" falhou: {resumo}", { nome: r.monitor, resumo: r.summary ?? "" }));
         break;
       }
       case "recording_mode":
@@ -545,7 +546,7 @@ class Store {
         // Requisição avulsa disparada pela IA: abre numa aba nova.
         tab = this.newScratch(false);
         const req: Request = {
-          name: o.name || "Avulsa (IA)",
+          name: o.name || t("Avulsa (IA)"),
           method: o.sent?.method ?? "GET",
           url: o.sent?.url ?? "",
           headers: o.sent?.headers ?? {},
@@ -554,7 +555,7 @@ class Store {
         updateTabFrom(tab, req);
         tab.saved = "";
         tab.fromAi = true;
-        this.ai(`enviou ${req.method} ${req.url}`);
+        this.ai(t("enviou {metodo} {url}", { metodo: req.method, url: req.url }));
       }
     }
     if (!tab) return;
@@ -590,7 +591,7 @@ class Store {
   }
 
   async createWorkspace(path: string, name: string) {
-    await this.attempt(() => api.createWorkspace(path, name), "Workspace criado");
+    await this.attempt(() => api.createWorkspace(path, name), t("Workspace criado"));
   }
 
   async setEnvironment(name: string | null) {
@@ -658,7 +659,7 @@ class Store {
   }
 
   newScratch(activate = true): Tab {
-    const tab = tabFrom(null, { name: "Nova requisição", method: "GET", url: "", headers: {} });
+    const tab = tabFrom(null, { name: t("Nova requisição"), method: "GET", url: "", headers: {} });
     this.tabs.push(tab);
     if (activate) {
       this.activeTabId = tab.id;
@@ -668,29 +669,29 @@ class Store {
   }
 
   async closeTab(id: string) {
-    const t = this.tabs.find((x) => x.id === id);
-    if (t && isDirty(t) && !(await this.confirm(`"${t.name}" tem alterações não salvas. Fechar mesmo assim?`, "Fechar")))
+    const tab = this.tabs.find((x) => x.id === id);
+    if (tab && isDirty(tab) && !(await this.confirm(t("\"{nome}\" tem alterações não salvas. Fechar mesmo assim?", { nome: tab.name }), t("Fechar"))))
       return;
     const i = this.tabs.findIndex((x) => x.id === id);
-    if (t?.path) this.closed.push(t.path);
+    if (tab?.path) this.closed.push(tab.path);
     this.tabs = this.tabs.filter((x) => x.id !== id);
     if (this.activeTabId === id) this.activeTabId = this.tabs[Math.max(0, i - 1)]?.id ?? null;
   }
 
   /** Salva. Aba avulsa vai para `folder` (padrão: raiz). */
-  async saveTab(t: Tab, folder = "") {
-    t.preview = false;
-    const req = toRequest(t);
-    if (t.path) {
-      const ok = await this.attempt(() => api.saveRequest(t.path!, req));
-      if (ok !== undefined) t.saved = JSON.stringify(req);
+  async saveTab(tab: Tab, folder = "") {
+    tab.preview = false;
+    const req = toRequest(tab);
+    if (tab.path) {
+      const ok = await this.attempt(() => api.saveRequest(tab.path!, req));
+      if (ok !== undefined) tab.saved = JSON.stringify(req);
     } else {
       const path = await this.attempt(() => api.createRequest(folder, req));
       if (path) {
-        t.path = path;
-        t.saved = JSON.stringify(req);
-        t.fromAi = false;
-        this.toast("ok", `Salvo em ${path}`);
+        tab.path = path;
+        tab.saved = JSON.stringify(req);
+        tab.fromAi = false;
+        this.toast("ok", t("Salvo em {caminho}", { caminho: path }));
       }
     }
   }
@@ -723,25 +724,25 @@ class Store {
     return (await this.attempt(() => api.streamSend(id, text))) !== undefined;
   }
 
-  async send(t: Tab) {
-    if (streamKind(t.method, t.url)) return this.toggleStream(t);
-    if (t.sending || !t.url.trim()) return;
-    const ticket = `${t.id}-${Date.now()}`;
-    t.sending = true;
-    t.preview = false;
-    t.sentAt = Date.now();
-    t.ticket = ticket;
+  async send(cur: Tab) {
+    if (streamKind(cur.method, cur.url)) return this.toggleStream(cur);
+    if (cur.sending || !cur.url.trim()) return;
+    const ticket = `${cur.id}-${Date.now()}`;
+    cur.sending = true;
+    cur.preview = false;
+    cur.sentAt = Date.now();
+    cur.ticket = ticket;
     try {
-      const outcome = await api.sendRequest(t.path, toRequest(t), ticket);
-      const tab = this.tabs.find((x) => x.id === t.id);
+      const outcome = await api.sendRequest(cur.path, toRequest(cur), ticket);
+      const tab = this.tabs.find((x) => x.id === cur.id);
       if (tab && tab.ticket === ticket) {
         tab.outcome = outcome;
         tab.sending = false;
       }
     } catch (e) {
-      const tab = this.tabs.find((x) => x.id === t.id);
+      const tab = this.tabs.find((x) => x.id === cur.id);
       if (tab && tab.ticket === ticket) tab.sending = false;
-      if (String(e) === "cancelada") this.toast("info", "Envio cancelado");
+      if (String(e) === "cancelada") this.toast("info", t("Envio cancelado"));
       else this.toast("error", String(e));
     } finally {
       this.refreshVars(true);
@@ -778,8 +779,8 @@ class Store {
   async deleteItem(path: string, name: string) {
     const id = await this.attempt(() => api.deleteItem(path));
     if (id === undefined) return;
-    this.toast("info", `"${name}" foi para a lixeira`, {
-      label: "Desfazer",
+    this.toast("info", t("\"{nome}\" foi para a lixeira", { nome: name }), {
+      label: t("Desfazer"),
       run: async () => {
         const back = await this.attempt(() => api.restoreItem(id));
         if (back && back.endsWith(".yaml")) await this.openRequest(back);
@@ -798,7 +799,7 @@ class Store {
   }
 
   async renameItem(path: string, current: string) {
-    const name = await this.ask("Novo nome", current, "Renomear");
+    const name = await this.ask(t("Novo nome"), current, t("Renomear"));
     if (!name || name === current) return;
     const to = await this.attempt(() => api.renameItem(path, name));
     if (to) {
@@ -808,13 +809,13 @@ class Store {
   }
 
   async newFolderIn(parent: string) {
-    const name = await this.ask("Nome da pasta", "", "Criar");
+    const name = await this.ask(t("Nome da pasta"), "", t("Criar"));
     if (name) await this.attempt(() => api.createFolder(parent, name));
   }
 
   async createRequestIn(folder: string) {
     const path = await this.attempt(() =>
-      api.createRequest(folder, { name: "Nova requisição", method: "GET", url: "{{base_url}}/", headers: {} }),
+      api.createRequest(folder, { name: t("Nova requisição"), method: "GET", url: "{{base_url}}/", headers: {} }),
     );
     if (path) await this.openRequest(path);
   }
@@ -831,11 +832,12 @@ class Store {
       bruno: "Bruno",
       har: "HAR",
     };
-    if (r.kind === "environment") this.toast("ok", `Ambiente "${r.target}" importado: ${r.variables} variáveis`);
+    if (r.kind === "environment") this.toast("ok", t("Ambiente \"{nome}\" importado: {n} variáveis", { nome: r.target, n: r.variables }));
     else
       this.toast(
         "ok",
-        `${fmt[r.kind] ?? r.kind}: ${r.requests} requisições em ${r.folders} pastas${r.warnings.length ? ` · ${r.warnings.length} aviso(s) nos Ajustes` : ""}`,
+        t("{formato}: {requisicoes} requisições em {pastas} pastas", { formato: fmt[r.kind] ?? r.kind, requisicoes: r.requests, pastas: r.folders }) +
+          (r.warnings.length ? " · " + t("{n} aviso(s) nos Ajustes", { n: r.warnings.length }) : ""),
       );
     this.lastImport = r;
     return r;
@@ -845,14 +847,14 @@ class Store {
   async exportOpenapi(target: string) {
     const base = (target.split("/").pop() || this.workspace?.name || "api").replace(/[^\w.-]+/g, "-");
     const file = await saveDialog({
-      title: "Exportar OpenAPI",
+      title: t("Exportar OpenAPI"),
       defaultPath: `${base}.openapi.yaml`,
       filters: [{ name: "OpenAPI (YAML)", extensions: ["yaml", "yml"] }],
     });
     if (!file) return;
     const warnings = await this.attempt(() => api.exportOpenapi(target, file));
     if (warnings === undefined) return;
-    this.toast(warnings.length ? "info" : "ok", warnings.length ? `OpenAPI salvo, com avisos: ${warnings.join("; ")}` : `OpenAPI salvo em ${file}`);
+    this.toast(warnings.length ? "info" : "ok", warnings.length ? t("OpenAPI salvo, com avisos: {avisos}", { avisos: warnings.join("; ") }) : t("OpenAPI salvo em {arquivo}", { arquivo: file }));
   }
 
   async runTarget(target: string, environment: string | null = null, options: RunOptions | null = null, dataFile: string | null = null) {

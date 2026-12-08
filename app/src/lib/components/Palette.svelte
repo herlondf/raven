@@ -8,6 +8,7 @@
   import { allRequests, fuzzy } from "$lib/match";
   import { methodColor } from "$lib/format";
   import { tick } from "svelte";
+  import { t } from "$lib/i18n.svelte";
 
   interface Item {
     id: string;
@@ -48,30 +49,31 @@
   }
 
   function commands(): Item[] {
-    const t = store.activeTab;
+    const tab = store.activeTab;
     const ws = !!store.workspace;
     const c: Item[] = [];
     const add = (group: string, id: string, label: string, run: () => void, icon?: string, shortcut?: string, when = true) => {
-      if (when) c.push({ id, group, label, run, icon, shortcut });
+      // O rótulo é traduzido aqui (a lista é montada ao abrir a paleta) e a busca roda sobre ele.
+      if (when) c.push({ id, group, label: t(label), run, icon, shortcut });
     };
-    add("Requisição", "send", "Enviar", () => t && store.send(t), "send", "Ctrl+Enter", !!t);
-    add("Requisição", "save", "Salvar", () => t && (t.path ? store.saveTab(t) : document.querySelector<HTMLButtonElement>('[data-testid="save-button"]')?.click()), "save", "Ctrl+S", !!t);
+    add("Requisição", "send", "Enviar", () => tab && store.send(tab), "send", "Ctrl+Enter", !!tab);
+    add("Requisição", "save", "Salvar", () => tab && (tab.path ? store.saveTab(tab) : document.querySelector<HTMLButtonElement>('[data-testid="save-button"]')?.click()), "save", "Ctrl+S", !!tab);
     add("Requisição", "new-scratch", "Nova requisição avulsa", () => store.newScratch(), "plus", "Ctrl+T");
     add("Requisição", "new-request", "Nova requisição na collection", () => store.createRequestIn(""), "file-plus", undefined, ws);
     add("Requisição", "new-folder", "Nova pasta", () => store.newFolderIn(""), "folder-plus", undefined, ws);
-    add("Requisição", "close-tab", "Fechar aba", () => t && store.closeTab(t.id), "x", "Ctrl+W", !!t);
+    add("Requisição", "close-tab", "Fechar aba", () => tab && store.closeTab(tab.id), "x", "Ctrl+W", !!tab);
     add("Requisição", "reopen-tab", "Reabrir aba fechada", () => store.reopenClosed(), "undo", "Ctrl+Shift+T");
     add("Requisição", "close-saved", "Fechar as abas salvas", () => store.closeTabs(store.tabs.filter((x) => !isDirty(x)).map((x) => x.id)), "x", undefined, store.tabs.length > 0);
-    add("Requisição", "duplicate", "Duplicar a requisição atual", () => t?.path && store.duplicateItem(t.path), "duplicate", undefined, !!t?.path);
-    add("Requisição", "rename", "Renomear a requisição atual", () => t?.path && store.renameItem(t.path, t.name), "pencil", undefined, !!t?.path);
-    add("Requisição", "run-current", "Rodar testes da requisição atual", () => t?.path && store.runTarget(t.path), "play", undefined, !!t?.path);
+    add("Requisição", "duplicate", "Duplicar a requisição atual", () => tab?.path && store.duplicateItem(tab.path), "duplicate", undefined, !!tab?.path);
+    add("Requisição", "rename", "Renomear a requisição atual", () => tab?.path && store.renameItem(tab.path, tab.name), "pencil", undefined, !!tab?.path);
+    add("Requisição", "run-current", "Rodar testes da requisição atual", () => tab?.path && store.runTarget(tab.path), "play", undefined, !!tab?.path);
     add("Workspace", "docs", "Documentação da API (página gerada)", () => store.showDocs(""), "book", undefined, !!store.workspace);
     add("Workspace", "git", "Git: mudanças e commit", () => (store.gitOpen = true), "git", undefined, !!store.git?.repo);
-    add("Requisição", "compare", "Comparar respostas (histórico ou ambientes)", () => t && (store.compareFor = t.id), "switch", undefined, !!t);
-    add("Requisição", "code", "Gerar código (curl, fetch, Python, Go, Rust)", () => t && (store.codeFor = t.id), "code", "Ctrl+Shift+C", !!t);
-    add("Requisição", "focus-url", "Ir para a URL", () => focusUrl(), "link", "Ctrl+L", !!t);
-    add("Requisição", "cancel", "Cancelar o envio", () => t && store.cancel(t), "stop", undefined, !!t?.sending);
-    const r = !!t?.outcome?.response;
+    add("Requisição", "compare", "Comparar respostas (histórico ou ambientes)", () => tab && (store.compareFor = tab.id), "switch", undefined, !!tab);
+    add("Requisição", "code", "Gerar código (curl, fetch, Python, Go, Rust)", () => tab && (store.codeFor = tab.id), "code", "Ctrl+Shift+C", !!tab);
+    add("Requisição", "focus-url", "Ir para a URL", () => focusUrl(), "link", "Ctrl+L", !!tab);
+    add("Requisição", "cancel", "Cancelar o envio", () => tab && store.cancel(tab), "stop", undefined, !!tab?.sending);
+    const r = !!tab?.outcome?.response;
     for (const [sec, label, icon] of [
       ["params", "Params", "list"],
       ["auth", "Auth", "lock"],
@@ -85,11 +87,11 @@
       add(
         "Requisição",
         `section-${sec}`,
-        `Ir para: ${label}`,
+        t("Ir para: {secao}", { secao: t(label) }),
         () => setTimeout(() => window.dispatchEvent(new CustomEvent("raven:section", { detail: sec }))),
         icon,
         undefined,
-        !!t && store.view === "requests",
+        !!tab && store.view === "requests",
       );
     add("Resposta", "resp-pretty", "Resposta: formatada", () => responseCmd({ mode: "pretty" }), "code", undefined, r);
     add("Resposta", "resp-tree", "Resposta: árvore do JSON", () => responseCmd({ mode: "tree" }), "tree-structure", undefined, r);
@@ -100,7 +102,7 @@
     add("Resposta", "resp-save", "Salvar a resposta em arquivo", () => responseCmd({ save: true }), "save", undefined, r);
     add("Aparência", "layout", ui.layout === "columns" ? "Resposta embaixo da requisição" : "Resposta ao lado da requisição", () =>
       (ui.layout = ui.layout === "columns" ? "rows" : "columns"), ui.layout === "columns" ? "split-v" : "split-h");
-    add("Requisição", "delete", "Apagar a requisição atual", () => t?.path && store.deleteItem(t.path, t.name), "trash", undefined, !!t?.path);
+    add("Requisição", "delete", "Apagar a requisição atual", () => tab?.path && store.deleteItem(tab.path, tab.name), "trash", undefined, !!tab?.path);
 
     const views: [string, string, string][] = [
       ["requests", "Requisições", "requests"],
@@ -124,7 +126,7 @@
     if (ws) {
       add("Ambiente", "env-none", "Ambiente: nenhum", () => store.setEnvironment(null), "globe", undefined, store.activeEnv !== null);
       for (const e of store.environments)
-        add("Ambiente", `env-${e}`, `Ambiente: ${e}`, () => store.setEnvironment(e), "globe", undefined, store.activeEnv !== e);
+        add("Ambiente", `env-${e}`, t("Ambiente: {nome}", { nome: e }), () => store.setEnvironment(e), "globe", undefined, store.activeEnv !== e);
     }
 
     add("Workspace", "cookies", "Ver cookies e rede", () => (store.view = "settings"), "globe", undefined, ws);
@@ -132,7 +134,7 @@
     add("Workspace", "import", "Importar do Postman", () => (store.view = "settings"), "import", undefined, ws);
     add("Workspace", "switch-ws", "Trocar de workspace", () => api.closeWorkspace(), "switch", undefined, ws);
     add("Workspace", "open-ws", "Abrir workspace…", async () => {
-      const dir = await pickFolder("Abrir workspace (pasta com raven.yaml)");
+      const dir = await pickFolder(t("Abrir workspace (pasta com raven.yaml)"));
       if (dir) await store.openWorkspace(dir);
     }, "folder-open");
 
@@ -188,7 +190,10 @@
         return pool.sort((a, b) => Number(open.has(b.id.slice(4))) - Number(open.has(a.id.slice(4))));
       }
       const r = recent();
-      const cmds = pool.filter((i) => i.group !== "Requisições");
+      // Junta cada grupo num bloco só, na ordem em que o grupo aparece pela primeira vez.
+      const raw = pool.filter((i) => i.group !== "Requisições");
+      const order = [...new Set(raw.map((i) => i.group))];
+      const cmds = raw.map((i, n) => ({ i, n })).sort((a, b) => order.indexOf(a.i.group) - order.indexOf(b.i.group) || a.n - b.n).map((x) => x.i);
       const used = r.map((id) => cmds.find((i) => i.id === id)).filter(Boolean) as Item[];
       return [...used.map((i) => ({ ...i, group: "Usados recentemente" })), ...cmds.filter((i) => !r.includes(i.id))];
     }
@@ -247,14 +252,14 @@
 
 {#if store.palette}
   <div class="backdrop" role="presentation" onclick={() => (store.palette = null)}></div>
-  <div class="palette" role="dialog" aria-label="Paleta de comandos" data-testid="palette">
+  <div class="palette" role="dialog" aria-label={t("Paleta de comandos")} data-testid="palette">
     <label class="search">
       <Icon name={store.palette === "requests" ? "search" : "command"} size={17} />
       <input
         bind:this={input}
         bind:value={query}
         onkeydown={onKey}
-        placeholder={store.palette === "requests" ? "Abrir requisição pelo nome, pasta ou método" : "Digite um comando ou o nome de uma requisição"}
+        placeholder={store.palette === "requests" ? t("Abrir requisição pelo nome, pasta ou método") : t("Digite um comando ou o nome de uma requisição")}
         spellcheck="false"
         role="combobox"
         aria-expanded="true"
@@ -266,7 +271,7 @@
     <div class="list" id="palette-list" role="listbox" bind:this={list}>
       {#each items as item, i (item.id + item.group)}
         {#if i === 0 || items[i - 1].group !== item.group}
-          <div class="group">{item.group}</div>
+          <div class="group">{t(item.group)}</div>
         {/if}
         <button
           id="palette-{i}"
@@ -288,15 +293,15 @@
           {#if item.shortcut}<span class="sc">{item.shortcut}</span>{/if}
         </button>
       {:else}
-        <p class="none">Nada encontrado para "{query}".</p>
+        <p class="none">{t("Nada encontrado para \"{busca}\".", { busca: query })}</p>
       {/each}
     </div>
     <div class="foot">
-      <span><kbd>↑</kbd><kbd>↓</kbd> mover</span>
-      <span><kbd>Enter</kbd> executar</span>
-      <span><kbd>Esc</kbd> fechar</span>
+      <span><kbd>↑</kbd><kbd>↓</kbd> {t("mover")}</span>
+      <span><kbd>Enter</kbd> {t("executar")}</span>
+      <span><kbd>Esc</kbd> {t("fechar")}</span>
       <span class="spacer"></span>
-      <span>{store.palette === "requests" ? "Ctrl+K para comandos" : "Ctrl+P só requisições"}</span>
+      <span>{store.palette === "requests" ? t("Ctrl+K para comandos") : t("Ctrl+P só requisições")}</span>
     </div>
   </div>
 {/if}

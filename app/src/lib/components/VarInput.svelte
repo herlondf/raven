@@ -5,6 +5,7 @@
   import { store } from "$lib/store.svelte";
   import { fuzzy } from "$lib/match";
   import { DYNAMIC_VARS } from "$lib/dynamic";
+  import { t } from "$lib/i18n.svelte";
   import Highlight from "./Highlight.svelte";
   import { tick } from "svelte";
 
@@ -61,7 +62,7 @@
     if (!suggest) return [];
     const all = [
       ...store.vars.map((v) => ({ key: v.key, detail: v.source, secret: v.secret, value: v.value })),
-      ...DYNAMIC_VARS.map((d) => ({ key: d.key, detail: d.label, secret: false, value: "" })),
+      ...DYNAMIC_VARS.map((d) => ({ key: d.key, detail: t(d.label), secret: false, value: "" })),
     ];
     return all
       .map((o) => ({ o, m: fuzzy(o.key, suggest!.query) }))
@@ -92,13 +93,13 @@
   }
 
   let canvas: HTMLCanvasElement | undefined;
-  function textWidth(t: string): number {
+  function textWidth(s: string): number {
     if (!input) return 0;
     canvas ??= document.createElement("canvas");
     const ctx = canvas.getContext("2d")!;
     const cs = getComputedStyle(input);
     ctx.font = `${cs.fontSize} ${cs.fontFamily}`;
-    return ctx.measureText(t).width;
+    return ctx.measureText(s).width;
   }
 
   async function accept(key: string) {
@@ -182,12 +183,12 @@
   <div class="tip" style:left="{hover.x}px" style:top="{hover.y}px" role="tooltip">
     <div class="tip-key">{hover.key}</div>
     {#if hovered}
-      <div class="tip-value mono" data-sensitive>{hovered.secret ? "••••••" : hovered.value || "(vazio)"}</div>
-      <div class="tip-src">de {hovered.source}{hovered.secret ? " · secreta" : ""}</div>
+      <div class="tip-value mono" data-sensitive>{hovered.secret ? "••••••" : hovered.value || t("(vazio)")}</div>
+      <div class="tip-src">{t("de {source}", { source: hovered.source })}{hovered.secret ? ` · ${t("secreta")}` : ""}</div>
     {:else if hoveredDyn}
-      <div class="tip-src">dinâmica: {hoveredDyn.label}</div>
+      <div class="tip-src">{t("dinâmica: {label}", { label: t(hoveredDyn.label) })}</div>
     {:else}
-      <div class="tip-missing">Não definida no workspace, nas pastas nem no ambiente {store.activeEnv ?? "(nenhum ativo)"}. Vai como está.</div>
+      <div class="tip-missing">{t("Não definida no workspace, nas pastas nem no ambiente {env}. Vai como está.", { env: store.activeEnv ?? t("(nenhum ativo)") })}</div>
     {/if}
   </div>
 {/if}

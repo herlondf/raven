@@ -2,22 +2,23 @@
   import Icon from "$lib/components/Icon.svelte";
   import { store, isDirty, type Tab } from "$lib/store.svelte";
   import { methodColor } from "$lib/format";
+  import { t } from "$lib/i18n.svelte";
 
   let dragging = $state<string | null>(null);
   let over = $state<string | null>(null);
 
-  function menu(e: MouseEvent, t: Tab) {
-    const others = store.tabs.filter((x) => x.id !== t.id).map((x) => x.id);
-    const i = store.tabs.findIndex((x) => x.id === t.id);
+  function menu(e: MouseEvent, tab: Tab) {
+    const others = store.tabs.filter((x) => x.id !== tab.id).map((x) => x.id);
+    const i = store.tabs.findIndex((x) => x.id === tab.id);
     store.openMenu(e, [
-      { label: "Fechar", icon: "x", shortcut: "Ctrl+W", run: () => store.closeTab(t.id) },
-      { label: "Fechar as outras", disabled: !others.length, run: () => store.closeTabs(others) },
-      { label: "Fechar as da direita", disabled: i === store.tabs.length - 1, run: () => store.closeTabs(store.tabs.slice(i + 1).map((x) => x.id)) },
-      { label: "Fechar as salvas", run: () => store.closeTabs(store.tabs.filter((x) => !isDirty(x)).map((x) => x.id)) },
-      { label: "Manter aberta", icon: "check", disabled: !t.preview, separator: true, run: () => store.pin(t) },
-      { label: "Mostrar na árvore", icon: "folder-open", disabled: !t.path, run: () => revealInTree(t.path!) },
-      { label: "Copiar caminho", icon: "copy", disabled: !t.path, run: () => navigator.clipboard.writeText(t.path!) },
-      { label: "Reabrir aba fechada", icon: "undo", shortcut: "Ctrl+Shift+T", separator: true, run: () => store.reopenClosed() },
+      { label: t("Fechar"), icon: "x", shortcut: "Ctrl+W", run: () => store.closeTab(tab.id) },
+      { label: t("Fechar as outras"), disabled: !others.length, run: () => store.closeTabs(others) },
+      { label: t("Fechar as da direita"), disabled: i === store.tabs.length - 1, run: () => store.closeTabs(store.tabs.slice(i + 1).map((x) => x.id)) },
+      { label: t("Fechar as salvas"), run: () => store.closeTabs(store.tabs.filter((x) => !isDirty(x)).map((x) => x.id)) },
+      { label: t("Manter aberta"), icon: "check", disabled: !tab.preview, separator: true, run: () => store.pin(tab) },
+      { label: t("Mostrar na árvore"), icon: "folder-open", disabled: !tab.path, run: () => revealInTree(tab.path!) },
+      { label: t("Copiar caminho"), icon: "copy", disabled: !tab.path, run: () => navigator.clipboard.writeText(tab.path!) },
+      { label: t("Reabrir aba fechada"), icon: "undo", shortcut: "Ctrl+Shift+T", separator: true, run: () => store.reopenClosed() },
     ]);
   }
 
@@ -33,52 +34,52 @@
 </script>
 
 <div class="tabbar" role="tablist" data-testid="tabbar">
-  {#each store.tabs as t (t.id)}
+  {#each store.tabs as tab (tab.id)}
     <div
       class="tab"
-      class:active={t.id === store.activeTabId}
-      class:preview={t.preview && !isDirty(t)}
-      class:over={over === t.id && dragging !== t.id}
+      class:active={tab.id === store.activeTabId}
+      class:preview={tab.preview && !isDirty(tab)}
+      class:over={over === tab.id && dragging !== tab.id}
       role="presentation"
       draggable="true"
       ondragstart={(e) => {
-        dragging = t.id;
-        e.dataTransfer?.setData("text/plain", t.id);
+        dragging = tab.id;
+        e.dataTransfer?.setData("text/plain", tab.id);
       }}
       ondragover={(e) => {
         if (!dragging) return;
         e.preventDefault();
-        over = t.id;
+        over = tab.id;
       }}
       ondrop={(e) => {
         e.preventDefault();
-        if (dragging) store.moveTab(dragging, t.id);
+        if (dragging) store.moveTab(dragging, tab.id);
         dragging = over = null;
       }}
       ondragend={() => (dragging = over = null)}
     >
       <button
         role="tab"
-        aria-selected={t.id === store.activeTabId}
+        aria-selected={tab.id === store.activeTabId}
         class="label"
-        onclick={() => (store.activeTabId = t.id)}
-        ondblclick={() => store.pin(t)}
-        onauxclick={(e) => e.button === 1 && store.closeTab(t.id)}
-        oncontextmenu={(e) => menu(e, t)}
-        title={t.path ?? "não salva"}
-        data-testid="tab-{t.path ?? t.id}"
+        onclick={() => (store.activeTabId = tab.id)}
+        ondblclick={() => store.pin(tab)}
+        onauxclick={(e) => e.button === 1 && store.closeTab(tab.id)}
+        oncontextmenu={(e) => menu(e, tab)}
+        title={tab.path ?? t("não salva")}
+        data-testid="tab-{tab.path ?? tab.id}"
       >
-        <span class="method" style:color={methodColor(t.method)}>{t.method === "DELETE" ? "DEL" : t.method}</span>
-        <span class="name">{t.name || "sem nome"}</span>
-        {#if t.fromAi}<span class="ai" title="Aberta pela IA">IA</span>{/if}
+        <span class="method" style:color={methodColor(tab.method)}>{tab.method === "DELETE" ? "DEL" : tab.method}</span>
+        <span class="name">{tab.name || t("sem nome")}</span>
+        {#if tab.fromAi}<span class="ai" title={t("Aberta pela IA")}>{t("IA")}</span>{/if}
       </button>
-      <button class="close" class:dirty={isDirty(t)} aria-label="Fechar aba" title="Fechar (Ctrl+W)" onclick={() => store.closeTab(t.id)} data-testid="tab-close-{t.path ?? t.id}">
-        <span class="dot" title="Alterações não salvas"></span>
+      <button class="close" class:dirty={isDirty(tab)} aria-label={t("Fechar aba")} title={t("Fechar (Ctrl+W)")} onclick={() => store.closeTab(tab.id)} data-testid="tab-close-{tab.path ?? tab.id}">
+        <span class="dot" title={t("Alterações não salvas")}></span>
         <span class="x"><Icon name="x" size={13} /></span>
       </button>
     </div>
   {/each}
-  <button class="new" title="Nova requisição avulsa (Ctrl+T)" onclick={() => store.newScratch()} data-testid="tab-new"><Icon name="plus" size={16} /></button>
+  <button class="new" title={t("Nova requisição avulsa (Ctrl+T)")} onclick={() => store.newScratch()} data-testid="tab-new"><Icon name="plus" size={16} /></button>
 </div>
 
 <style>

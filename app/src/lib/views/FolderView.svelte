@@ -3,6 +3,7 @@
   import KeyValueEditor from "$lib/components/KeyValueEditor.svelte";
   import { store } from "$lib/store.svelte";
   import { api } from "$lib/api";
+  import { t } from "$lib/i18n.svelte";
   import { recordFrom, rowsFrom } from "$lib/format";
   import AuthEditor from "$lib/components/AuthEditor.svelte";
   import MarkdownEditor from "$lib/components/MarkdownEditor.svelte";
@@ -49,7 +50,7 @@
 
   async function save() {
     const c = build();
-    const ok = await store.attempt(() => api.saveFolderConfig(store.folderPath, c), "Pasta salva");
+    const ok = await store.attempt(() => api.saveFolderConfig(store.folderPath, c), t("Pasta salva"));
     if (ok !== undefined) saved = JSON.stringify(c);
   }
 </script>
@@ -59,27 +60,27 @@
     <h2>{cfg?.name ?? store.folderPath}</h2>
     <span class="muted mono" data-sensitive>collections/{store.folderPath}/_folder.yaml</span>
     <span class="spacer"></span>
-    <button class="btn ghost" onclick={() => store.showDocs(store.folderPath)} data-testid="folder-docs">Ver documentação</button>
-    <button class="btn" onclick={() => store.runTarget(store.folderPath)} data-testid="folder-run">Rodar testes</button>
-    <button class="btn primary" disabled={!dirty} onclick={save} data-testid="folder-save">Salvar</button>
+    <button class="btn ghost" onclick={() => store.showDocs(store.folderPath)} data-testid="folder-docs">{t("Ver documentação")}</button>
+    <button class="btn" onclick={() => store.runTarget(store.folderPath)} data-testid="folder-run">{t("Rodar testes")}</button>
+    <button class="btn primary" disabled={!dirty} onclick={save} data-testid="folder-save">{t("Salvar")}</button>
   </header>
   <div class="body">
-    <p class="hint">Tudo aqui vale para as requisições desta pasta e das subpastas. A requisição pode sobrescrever.</p>
-    <h3>Documentação</h3>
+    <p class="hint">{t("Tudo aqui vale para as requisições desta pasta e das subpastas. A requisição pode sobrescrever.")}</p>
+    <h3>{t("Documentação")}</h3>
     <div class="docs">
       {#key docsKey}
         <MarkdownEditor bind:value={docs} testid="folder-docs" minHeight="120px" />
       {/key}
     </div>
-    <h3>Variáveis</h3>
+    <h3>{t("Variáveis")}</h3>
     <KeyValueEditor bind:rows={variables} testid="folder-var" />
-    <h3>Autenticação</h3>
+    <h3>{t("Autenticação")}</h3>
     <div data-sensitive><AuthEditor bind:auth inherited={inheritedAuth} scope="folder" /></div>
     <h3>Headers</h3>
     <KeyValueEditor bind:rows={headers} testid="folder-header" />
-    <h3>Script antes de cada requisição</h3>
+    <h3>{t("Script antes de cada requisição")}</h3>
     <div class="code"><CodeEditor bind:value={pre} language="javascript" testid="folder-pre" minHeight="100px" /></div>
-    <h3>Script depois de cada requisição</h3>
+    <h3>{t("Script depois de cada requisição")}</h3>
     <div class="code"><CodeEditor bind:value={post} language="javascript" testid="folder-post" minHeight="100px" /></div>
   </div>
 </div>

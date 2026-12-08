@@ -5,10 +5,12 @@
   import Icon from "./Icon.svelte";
   import { api } from "$lib/api";
   import { store } from "$lib/store.svelte";
+  import { t } from "$lib/i18n.svelte";
 
   let {
     value = $bindable(""),
-    placeholder = "Escreva em Markdown: **negrito**, `código`, listas, tabelas, links…",
+    // Sem placeholder: usa o padrão, traduzido na hora de mostrar.
+    placeholder,
     testid = "docs",
     minHeight = "160px",
   }: { value?: string; placeholder?: string; testid?: string; minHeight?: string } = $props();
@@ -31,27 +33,27 @@
     if (!a) return;
     e.preventDefault();
     const href = a.getAttribute("href") ?? "";
-    if (href && href !== "#") navigator.clipboard.writeText(href).then(() => store.toast("info", `Link copiado: ${href}`));
+    if (href && href !== "#") navigator.clipboard.writeText(href).then(() => store.toast("info", t("Link copiado: {href}", { href })));
   }
 </script>
 
 <div class="md">
   <div class="bar">
-    <div class="segmented" role="radiogroup" aria-label="Modo">
-      <button type="button" role="radio" aria-checked={mode === "edit"} onclick={() => (mode = "edit")} data-testid="{testid}-edit"><Icon name="pencil" size={13} />Editar</button>
-      <button type="button" role="radio" aria-checked={mode === "view"} onclick={() => (mode = "view")} data-testid="{testid}-view"><Icon name="eye" size={13} />Ver</button>
+    <div class="segmented" role="radiogroup" aria-label={t("Modo")}>
+      <button type="button" role="radio" aria-checked={mode === "edit"} onclick={() => (mode = "edit")} data-testid="{testid}-edit"><Icon name="pencil" size={13} />{t("Editar")}</button>
+      <button type="button" role="radio" aria-checked={mode === "view"} onclick={() => (mode = "view")} data-testid="{testid}-view"><Icon name="eye" size={13} />{t("Ver")}</button>
     </div>
-    <span class="hint inline">Markdown. Vai para a documentação gerada.</span>
+    <span class="hint inline">{t("Markdown. Vai para a documentação gerada.")}</span>
   </div>
   {#if mode === "edit"}
     <div class="editor" style:min-height={minHeight}>
-      <CodeEditor bind:value {placeholder} language="text" testid="{testid}-input" />
+      <CodeEditor bind:value placeholder={placeholder ?? t("Escreva em Markdown: **negrito**, `código`, listas, tabelas, links…")} language="text" testid="{testid}-input" />
     </div>
   {:else if value.trim()}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
     <article class="prose" onclick={onClick} data-testid="{testid}-preview">{@html html}</article>
   {:else}
-    <p class="empty">Sem documentação. <button class="link" onclick={() => (mode = "edit")}>Escrever</button></p>
+    <p class="empty">{t("Sem documentação.")} <button class="link" onclick={() => (mode = "edit")}>{t("Escrever")}</button></p>
   {/if}
 </div>
 
