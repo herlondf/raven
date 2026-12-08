@@ -291,6 +291,8 @@ export type RavenEvent =
   | { type: "workspace_closed" }
   | { type: "tree_changed" }
   | { type: "cookies_changed" }
+  | { type: "stream_message"; id: string; message: StreamMessage }
+  | { type: "stream_state"; info: StreamInfo }
   | { type: "environments_changed"; name: string | null }
   | { type: "active_environment"; name: string | null }
   | { type: "open_request"; path: string }
@@ -312,7 +314,34 @@ export interface Row {
 
 export type BodyMode = "none" | "json" | "text" | "form" | "multipart" | "graphql";
 
-export const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
+export const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "WS", "SSE"];
+
+export type StreamKind = "ws" | "sse";
+
+/** WebSocket pelo método ou pelo esquema ws://; SSE pelo método. */
+export function streamKind(method: string, url: string): StreamKind | null {
+  const m = method.toUpperCase();
+  if (m === "WS") return "ws";
+  if (m === "SSE") return "sse";
+  return /^\s*wss?:\/\//i.test(url) ? "ws" : null;
+}
+
+export interface StreamInfo {
+  id: string;
+  kind: StreamKind;
+  url: string;
+  open: boolean;
+  opened_at: number;
+  messages: number;
+}
+
+export interface StreamMessage {
+  seq: number;
+  dir: "in" | "out" | "info" | "error";
+  data: string;
+  event?: string;
+  ts: number;
+}
 
 /** Variável como a requisição a enxerga (comando `variables`). */
 export interface VarInfo {

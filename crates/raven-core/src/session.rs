@@ -30,6 +30,15 @@ pub enum Event {
     TreeChanged,
     /// Cookies apagados pela tela ou pela IA (os que chegam vêm junto com RequestSent).
     CookiesChanged,
+    /// Mensagem nova numa conexão WebSocket/SSE.
+    StreamMessage {
+        id: String,
+        message: crate::stream::Message,
+    },
+    /// Conexão abriu ou fechou.
+    StreamState {
+        info: crate::stream::Info,
+    },
     EnvironmentsChanged {
         name: Option<String>,
     },
@@ -174,7 +183,8 @@ pub struct Session {
     last_run: Mutex<Option<RunReport>>,
     cookies: Arc<crate::cookies::CookieJar>,
     state: RwLock<State>,
-    listeners: RwLock<Vec<Listener>>,
+    listeners: Arc<RwLock<Vec<Listener>>>,
+    streams: crate::stream::Streams,
     pub(crate) servers: Mutex<crate::servers::Servers>,
     pub(crate) history: Mutex<Option<crate::history::History>>,
     oauth: crate::auth::TokenCache,
@@ -197,9 +207,21 @@ impl Session {
     pub async fn generate_code(
         &self,
         path: Option<&str>,
-        mut req: Request,
+        req: Request,
         lang: &str,
     ) -> Result<String, Error> {
+        let req = self.resolved(path, req, false).await?;
+        crate::codegen::generate(&req, lang)
+    }
+
+    /// A requisição pronta para sair: `:params`, headers da pasta, variáveis
+    /// e auth. Scripts não rodam. Sem `real_oauth`, o OAuth 2 vira um marcador.
+    async fn resolved(
+        &self,
+        path: Option<&str>,
+        mut req: Request,
+        real_oauth: bool,
+    ) -> Result<Request, Error> {
         req.url = crate::model::apply_path_params(&req.url, &req.path_params);
         req.graphql_as_json();
         let ws = self.workspace().ok();
@@ -229,7 +251,7 @@ impl Session {
             _ => inherited.auth.as_ref().map(|(a, _)| a.clone()),
         };
         match auth {
-            Some(crate::Auth::Oauth2 { .. }) => {
+            Some(crate::Auth::Oauth2 { .. }) if !real_oauth => {
                 if !req
                     .headers
                     .keys()
@@ -269,7 +291,86 @@ impl Session {
                     .collect();
             }
         }
-        crate::codegen::generate(&req, lang)
+        Ok(req)
+    }
+
+    // ---------- WebSocket e SSE ----------
+
+    fn stream_emitter(&self) -> crate::stream::Emit {
+        let listeners = self.listeners.clone();
+        Arc::new(move |e| {
+            let event = match e {
+                crate::stream::StreamEvent::Message { id, message } => {
+                    Event::StreamMessage { id, message }
+                }
+                crate::stream::StreamEvent::State { info } => Event::StreamState { info },
+            };
+            for l in listeners.read().unwrap().iter() {
+                l(&event);
+            }
+        })
+    }
+
+    /// Abre uma conexão WebSocket (método WS ou URL ws://) ou SSE (método SSE).
+    /// O id é o caminho da requisição (ou "avulsa:N"); abrir de novo reconecta.
+    pub async fn stream_open(
+        &self,
+        path: Option<&str>,
+        req: Request,
+    ) -> Result<crate::stream::Info, Error> {
+        let kind = crate::stream::Kind::of(&req.method, &req.url).ok_or_else(|| {
+            Error::Other("para conexão aberta use o método WS (ou URL ws://) ou SSE".into())
+        })?;
+        let id = path
+            .map(String::from)
+            .unwrap_or_else(|| self.streams.scratch_id());
+        let req = self.resolved(path, req, true).await?;
+        let client = self.client_for(&req.options)?;
+        Ok(self
+            .streams
+            .open(id, kind, &req, client, self.stream_emitter()))
+    }
+
+    /// Manda pelo WebSocket, trocando as `{{variáveis}}` (pasta, ambiente,
+    /// execução e dinâmicas). Devolve o texto que foi.
+    pub fn stream_send(&self, id: &str, text: &str) -> Result<String, Error> {
+        let ws = self.workspace().ok();
+        let mut vars: HashMap<String, String> = match &ws {
+            Some(w) => w
+                .inherited(id)
+                .map(|i| i.variables)
+                .unwrap_or_else(|_| w.config.variables.clone().into_iter().collect()),
+            None => HashMap::new(),
+        };
+        if let (Some(w), Some(env)) = (&ws, self.active_environment()) {
+            vars.extend(w.environment_vars(&env)?);
+        }
+        vars.extend(self.runtime_vars());
+        crate::vars::add_dynamic(&mut vars, text);
+        let text = resolve_vars(text, &vars);
+        self.streams.send(id, &text)?;
+        Ok(text)
+    }
+
+    pub fn stream_close(&self, id: &str) -> bool {
+        self.streams.close(id, &self.stream_emitter())
+    }
+
+    pub fn streams(&self) -> Vec<crate::stream::Info> {
+        self.streams.list()
+    }
+
+    pub fn stream_info(&self, id: &str) -> Option<crate::stream::Info> {
+        self.streams.info(id)
+    }
+
+    /// Mensagens da conexão depois de `after` (0 = todas).
+    pub fn stream_messages(
+        &self,
+        id: &str,
+        after: u64,
+    ) -> Result<Vec<crate::stream::Message>, Error> {
+        self.streams.messages(id, after)
     }
 
     /// A autenticação que a requisição herdaria das pastas, e de qual pasta vem.
@@ -286,12 +387,15 @@ impl Session {
     }
 
     pub fn new() -> Arc<Self> {
+        // wss:// (tungstenite) e https (reqwest) usam o mesmo rustls.
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         Arc::new(Self {
             clients: Mutex::default(),
             last_run: Mutex::default(),
             cookies: Arc::default(),
             state: RwLock::default(),
-            listeners: RwLock::default(),
+            listeners: Arc::default(),
+            streams: Default::default(),
             servers: Mutex::default(),
             history: Mutex::default(),
             oauth: crate::auth::TokenCache::default(),
@@ -433,6 +537,7 @@ impl Session {
         }
         self.cookies.clear();
         self.clients.lock().unwrap().clear();
+        self.streams.close_all(&self.stream_emitter());
         self.restart_monitors();
         let info = self.info().expect("acabou de abrir");
         self.emit(Event::WorkspaceOpened { info: info.clone() });
@@ -441,6 +546,7 @@ impl Session {
 
     pub fn close_workspace(&self) {
         self.stop_servers();
+        self.streams.close_all(&self.stream_emitter());
         let mut st = self.state.write().unwrap();
         st.workspace = None;
         st.active_env = None;
@@ -730,6 +836,11 @@ impl Session {
         data: &HashMap<String, String>,
         out: &mut SendOutcome,
     ) -> Result<(), Error> {
+        if crate::stream::Kind::of(&req.method, &req.url).is_some() {
+            return Err(Error::Other(
+                "WebSocket e SSE ficam abertos: use Conectar (stream_open no MCP)".into(),
+            ));
+        }
         req.url = crate::model::apply_path_params(&req.url, &req.path_params);
         req.graphql_as_json();
         let ws = self.workspace().ok();
@@ -1539,6 +1650,82 @@ mod tests {
             ..Default::default()
         };
         assert!(s.graphql_schema(None, bad).await.is_err());
+    }
+
+    async fn wait_for(s: &Session, id: &str, n: usize) -> Vec<crate::stream::Message> {
+        for _ in 0..100 {
+            let m = s.stream_messages(id, 0).unwrap();
+            if m.len() >= n {
+                return m;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        s.stream_messages(id, 0).unwrap()
+    }
+
+    #[tokio::test]
+    async fn websocket_manda_e_recebe() {
+        let (s, _) = session_with_ws();
+        let base = crate::testutil::ws_echo_server().await;
+        let got = Arc::new(Mutex::new(0));
+        let g = got.clone();
+        s.subscribe(Arc::new(move |e| {
+            if matches!(e, Event::StreamMessage { .. }) {
+                *g.lock().unwrap() += 1;
+            }
+        }));
+        let info = s
+            .stream_open(
+                None,
+                Request {
+                    url: format!("{base}/chat"),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(info.kind, crate::stream::Kind::Ws);
+        // Conectando, Conectado, bem-vindo
+        let m = wait_for(&s, &info.id, 3).await;
+        assert_eq!(m[2].data, "bem-vindo", "{m:?}");
+        assert!(s.stream_info(&info.id).unwrap().open);
+        s.stream_send(&info.id, "olá").unwrap();
+        let m = wait_for(&s, &info.id, 5).await;
+        assert_eq!(
+            (m[3].dir, m[4].dir),
+            (crate::stream::Dir::Out, crate::stream::Dir::In)
+        );
+        assert_eq!(m[4].data, "eco: olá");
+        assert_eq!(s.stream_messages(&info.id, 4).unwrap().len(), 1);
+        assert!(*got.lock().unwrap() >= 5);
+        assert!(s.stream_close(&info.id));
+        assert!(s.stream_send(&info.id, "x").is_err());
+    }
+
+    #[tokio::test]
+    async fn sse_recebe_eventos_com_auth() {
+        let (s, _) = session_with_ws();
+        let base = echo_server().await;
+        let req = Request {
+            method: "SSE".into(),
+            url: format!("{base}/sse"),
+            auth: Some(crate::Auth::Bearer {
+                token: "abc".into(),
+            }),
+            ..Default::default()
+        };
+        let info = s.stream_open(Some("eventos.yaml"), req).await.unwrap();
+        assert_eq!(info.id, "eventos.yaml");
+        let m = wait_for(&s, &info.id, 5).await;
+        let ins: Vec<_> = m
+            .iter()
+            .filter(|m| m.dir == crate::stream::Dir::In)
+            .collect();
+        assert_eq!(ins.len(), 2, "{m:?}");
+        assert_eq!(ins[0].event.as_deref(), Some("oi"));
+        assert_eq!(ins[0].data, "Bearer abc");
+        assert_eq!(ins[1].data, "dois");
+        assert!(s.stream_send(&info.id, "x").is_err(), "SSE não manda");
     }
 
     #[tokio::test]

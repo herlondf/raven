@@ -76,6 +76,7 @@
   import i73 from "@phosphor-icons/core/regular/file-text.svg?raw";
   import i74 from "@phosphor-icons/core/regular/caret-up-down.svg?raw";
   import i75 from "@phosphor-icons/core/regular/monitor.svg?raw";
+  import i76 from "@phosphor-icons/core/regular/arrow-down-left.svg?raw";
 
   export const ICONS: Record<string, string> = {
     "requests": i0,
@@ -154,6 +155,7 @@
     "file-text": i73,
     "caret-up-down": i74,
     "desktop": i75,
+    "arrow-down-left": i76,
   };
 </script>
 

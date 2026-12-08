@@ -18,6 +18,7 @@ pub mod report;
 pub mod script;
 mod servers;
 pub mod session;
+pub mod stream;
 mod vars;
 pub mod webhook;
 pub mod workspace;

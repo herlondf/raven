@@ -168,6 +168,34 @@ pub fn list() -> Vec<Value> {
             &["path", "changes"],
         ),
         tool(
+            "stream_open",
+            "Abrir WebSocket/SSE",
+            "Abre uma conexão que fica aberta: WebSocket (método WS ou URL ws://, wss://) ou Server-Sent Events (método SSE). Usa headers, auth e variáveis como uma requisição. Devolve o id (o caminho da requisição, ou avulsa:N). A tela mostra a linha do tempo.",
+            json!({ "path": path, "request": request_schema() }),
+            &[],
+        ),
+        tool(
+            "stream_send",
+            "Mandar mensagem (WebSocket)",
+            "Manda um texto pela conexão WebSocket aberta.",
+            json!({ "id": s("Id da conexão (de stream_open)"), "text": s("Mensagem (texto ou JSON); aceita {{variaveis}}") }),
+            &["id", "text"],
+        ),
+        tool(
+            "stream_messages",
+            "Mensagens da conexão",
+            "Mensagens recebidas e mandadas (dir: in, out, info, error). Sem id, lista as conexões. Com wait_ms, espera chegar algo novo depois de after.",
+            json!({ "id": s("Id da conexão"), "after": { "type": "integer", "description": "Só as com seq maior que este" }, "wait_ms": { "type": "integer", "description": "Espera até este tempo por mensagem nova (máx. 30000)" } }),
+            &[],
+        ),
+        tool(
+            "stream_close",
+            "Fechar conexão",
+            "Fecha a conexão WebSocket/SSE.",
+            json!({ "id": s("Id da conexão") }),
+            &["id"],
+        ),
+        tool(
             "graphql_schema",
             "Schema GraphQL",
             "Busca o schema de um endpoint GraphQL por introspecção (com headers, auth e ambiente da requisição) e devolve em SDL. Passe path de uma requisição salva ou url.",
@@ -518,6 +546,40 @@ pub async fn call(session: &Arc<Session>, name: &str, args: Value) -> R {
             s.open_request(&path)?;
             Ok(json!({ "path": path, "request": req }))
         }
+        "stream_open" => {
+            let path = str_arg(&args, "path");
+            let req = match (path, args.get("request")) {
+                (Some(p), _) => s.read_request(p)?,
+                (None, Some(r)) => parse_request(r)?,
+                _ => return Err(CallError::Failed("informe path ou request".into())),
+            };
+            Ok(json!({ "stream": s.stream_open(path, req).await? }))
+        }
+        "stream_send" => {
+            let id = need(&args, "id")?;
+            let sent = s.stream_send(id, need(&args, "text")?)?;
+            Ok(json!({ "sent": sent }))
+        }
+        "stream_messages" => {
+            let Some(id) = str_arg(&args, "id") else {
+                return Ok(json!({ "streams": s.streams() }));
+            };
+            let after = args.get("after").and_then(Value::as_u64).unwrap_or(0);
+            let wait = args
+                .get("wait_ms")
+                .and_then(Value::as_u64)
+                .unwrap_or(0)
+                .min(30_000);
+            let start = std::time::Instant::now();
+            loop {
+                let msgs = s.stream_messages(id, after)?;
+                if !msgs.is_empty() || start.elapsed().as_millis() as u64 >= wait {
+                    return Ok(json!({ "stream": s.stream_info(id), "messages": msgs }));
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+        }
+        "stream_close" => Ok(json!({ "closed": s.stream_close(need(&args, "id")?) })),
         "graphql_schema" => {
             let path = str_arg(&args, "path");
             let req = match (path, str_arg(&args, "url")) {

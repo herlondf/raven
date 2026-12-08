@@ -81,6 +81,8 @@
   --patch: #b18cff;
   --delete: #ff6b7a;
   --other: #9690a0;
+  --ws: #4fd1c5;
+  --sse: #f0a35e;
 
   --ok: #5fd38a;
   --redirect: #6cb6ff;
@@ -122,6 +124,8 @@
   --patch: #6f42d8;
   --delete: #c4232f;
   --other: #6a6470;
+  --ws: #0f8a80;
+  --sse: #b5651d;
 
   --ok: #1f8a46;
   --redirect: #1764b0;

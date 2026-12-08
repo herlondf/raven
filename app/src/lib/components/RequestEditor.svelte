@@ -7,11 +7,12 @@
   import SplitPane from "./SplitPane.svelte";
   import VarInput from "./VarInput.svelte";
   import GraphqlBody from "./GraphqlBody.svelte";
+  import StreamView from "./StreamView.svelte";
   import { store, isDirty, fillTab, toRequest, type Tab } from "$lib/store.svelte";
   import { ui } from "$lib/ui.svelte";
   import { api, pickAnyFile } from "$lib/api";
   import { methodColor, parentOf, prettyJson } from "$lib/format";
-  import { METHODS, type Auth, type BodyMode, type Row } from "$lib/types";
+  import { METHODS, streamKind, type Auth, type BodyMode, type Row } from "$lib/types";
   import { parseQuery, pathParams, withQuery } from "$lib/query";
   import AuthEditor from "./AuthEditor.svelte";
   import { tick, untrack } from "svelte";
@@ -141,6 +142,12 @@
   ];
 
   let sectionEl = $state<HTMLElement | null>(null);
+  // WebSocket/SSE: sem corpo, scripts e exemplos; o painel da direita vira a linha do tempo.
+  const kind = $derived(streamKind(tab.method, tab.url));
+  const streamOpen = $derived(!!store.streamOf(tab)?.info?.open);
+  $effect(() => {
+    if (kind && (section === "body" || section === "scripts" || section === "examples")) section = "params";
+  });
   // Paleta: "Ir para: Corpo" etc.
   $effect(() => {
     const on = async (e: Event) => {
@@ -224,7 +231,7 @@
     <input class="name" bind:value={tab.name} spellcheck="false" aria-label="Nome da requisição" data-testid="request-name" />
     {#if dirty}<span class="unsaved" title="Alterações não salvas">não salvo</span>{/if}
     <span class="spacer"></span>
-    {#if tab.path}
+    {#if tab.path && !kind}
       <button class="btn ghost" onclick={() => store.runTarget(tab.path!)} title="Roda os scripts e testes desta requisição" data-testid="request-run"><Icon name="play" size={15} />Testar</button>
     {/if}
     <button class="btn" class:accent={dirty} onclick={save} disabled={!!tab.path && !dirty} title="Ctrl+S" data-testid="save-button">
@@ -237,7 +244,7 @@
     class="line"
     onsubmit={(e) => {
       e.preventDefault();
-      if (tab.sending) store.cancel(tab);
+      if (tab.sending && !kind) store.cancel(tab);
       else store.send(tab);
     }}
   >
@@ -249,7 +256,17 @@
         <VarInput bind:value={tab.url} bind:input={urlInput} placeholder={"{{base_url}}/recurso  ·  digite {{ para variáveis"} ariaLabel="URL" testid="url-input" onpaste={pasteUrl} />
       </div>
     </div>
-    {#if tab.sending}
+    {#if kind}
+      {#if streamOpen}
+        <button class="btn danger send" type="submit" data-testid="disconnect-button">
+          <Icon name="stop" size={15} />Desconectar
+        </button>
+      {:else}
+        <button class="btn primary send" type="submit" disabled={!tab.url.trim()} title="Ctrl+Enter" data-testid="connect-button">
+          <Icon name="plug" size={15} />Conectar
+        </button>
+      {/if}
+    {:else if tab.sending}
       <button class="btn danger send" type="submit" data-testid="cancel-button">
         <Icon name="stop" size={15} />Cancelar <span class="timer">{(elapsed / 1000).toFixed(1)}s</span>
       </button>
@@ -273,6 +290,7 @@
         <button role="tab" aria-selected={section === "headers"} onclick={() => (section = "headers")} data-testid="tab-headers">
           Headers{#if headerCount}<span class="count">{headerCount}</span>{/if}
         </button>
+        {#if !kind}
         <button role="tab" aria-selected={section === "body"} onclick={() => (section = "body")} data-testid="tab-body">
           Corpo{#if tab.bodyMode !== "none"}<span class="count">{tab.bodyMode}</span>{/if}
         </button>
@@ -282,6 +300,7 @@
         <button role="tab" aria-selected={section === "examples"} onclick={() => (section = "examples")} data-testid="tab-examples">
           Exemplos{#if tab.examples.length}<span class="count">{tab.examples.length}</span>{/if}
         </button>
+        {/if}
         <button role="tab" aria-selected={section === "options"} onclick={() => (section = "options")} data-testid="tab-options">
           Ajustes{#if optionCount}<span class="count">{optionCount}</span>{/if}
         </button>
@@ -422,7 +441,11 @@
 
     {/snippet}
     {#snippet second()}
+      {#if kind}
+        <StreamView {tab} {kind} />
+      {:else}
       <ResponseView outcome={tab.outcome} sending={tab.sending} {elapsed} canSaveExample={!!tab.path} onSaveExample={saveExample} onCancel={() => store.cancel(tab)} onAddTest={addTest} />
+      {/if}
     {/snippet}
   </SplitPane>
 </div>

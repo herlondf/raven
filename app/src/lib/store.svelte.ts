@@ -9,6 +9,8 @@ import type {
   Auth,
   RequestOptions,
   RunOptions,
+  StreamInfo,
+  StreamMessage,
   BodyMode,
   Example,
   McpInfo,
@@ -28,6 +30,7 @@ import type {
   VarInfo,
   WorkspaceInfo,
 } from "./types";
+import { streamKind } from "./types";
 
 export type View =
   | "requests"
@@ -67,6 +70,10 @@ export interface Tab {
   options: RequestOptions;
   /** Valores dos `:nome` do caminho (guarda até os que saíram da URL, para não perder ao editar). */
   pathParams: Record<string, string>;
+  /** Conexão WS/SSE avulsa (sem arquivo): o id que o núcleo deu. */
+  streamId?: string;
+  /** Mensagem sendo escrita (WebSocket). Não vai para o arquivo. */
+  streamDraft?: string;
   examples: Example[];
   /** Snapshot do que está no disco, para saber se há alteração. */
   saved: string;
@@ -236,6 +243,8 @@ class Store {
   folderPath = $state("");
   envSelected = $state<string | null>(null);
   envVersion = $state(0);
+  /** Conexões WS/SSE: estado e linha do tempo (fica depois de fechar). */
+  streams = $state<Record<string, { info: StreamInfo | null; messages: StreamMessage[] }>>({});
   /** Muda quando os cookies podem ter mudado (envio ou limpeza). */
   cookieVersion = $state(0);
   /** Muda a cada alteração na árvore (arquivos de requisição ou pasta). */
@@ -387,6 +396,17 @@ class Store {
         this.activeTabId = null;
         this.recent = (await api.appState()).recent;
         break;
+      case "stream_message": {
+        const s = (this.streams[e.id] ??= { info: null, messages: [] });
+        s.messages.push(e.message);
+        if (s.messages.length > 2000) s.messages.splice(0, s.messages.length - 2000);
+        break;
+      }
+      case "stream_state": {
+        const s = (this.streams[e.info.id] ??= { info: null, messages: [] });
+        s.info = e.info;
+        break;
+      }
       case "cookies_changed":
         this.cookieVersion++;
         break;
@@ -616,7 +636,36 @@ class Store {
     }
   }
 
+  streamOf(t: Tab) {
+    const id = t.path ?? t.streamId;
+    return id ? (this.streams[id] ?? null) : null;
+  }
+
+  /** Conecta (ou desconecta, se já está aberta) uma requisição WS/SSE. */
+  async toggleStream(t: Tab) {
+    const cur = this.streamOf(t);
+    if (cur?.info?.open) {
+      await api.streamClose(cur.info.id);
+      return;
+    }
+    if (!t.url.trim()) return;
+    // Conexão nova, linha do tempo nova.
+    if (t.path) this.streams[t.path] = { info: null, messages: [] };
+    const info = await this.attempt(() => api.streamOpen(t.path, toRequest(t)));
+    if (!info) return;
+    t.streamId = info.id;
+    const s = (this.streams[info.id] ??= { info: null, messages: [] });
+    s.info ??= info;
+  }
+
+  async streamSend(t: Tab, text: string) {
+    const id = this.streamOf(t)?.info?.id;
+    if (!id || !text.trim()) return false;
+    return (await this.attempt(() => api.streamSend(id, text))) !== undefined;
+  }
+
   async send(t: Tab) {
+    if (streamKind(t.method, t.url)) return this.toggleStream(t);
     if (t.sending || !t.url.trim()) return;
     const ticket = `${t.id}-${Date.now()}`;
     t.sending = true;

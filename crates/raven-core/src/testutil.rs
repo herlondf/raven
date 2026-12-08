@@ -92,8 +92,20 @@ pub async fn echo_server() -> String {
                     status = 302;
                     extra = "Location: /eco\r\n".into();
                 }
+                // /sse: dois eventos e fecha.
+                let (ctype, out) = if path == "/sse" {
+                    (
+                        "text/event-stream",
+                        format!(
+                            "event: oi\ndata: {}\n\n: ping\ndata: dois\n\n",
+                            headers["authorization"].as_str().unwrap_or("-")
+                        ),
+                    )
+                } else {
+                    ("application/json", out)
+                };
                 let res = format!(
-                    "HTTP/1.1 {status} X\r\n{extra}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{out}",
+                    "HTTP/1.1 {status} X\r\n{extra}Content-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{out}",
                     out.len()
                 );
                 let _ = sock.write_all(res.as_bytes()).await;
@@ -101,4 +113,33 @@ pub async fn echo_server() -> String {
         }
     });
     format!("http://{addr}")
+}
+
+/// Servidor WebSocket que devolve cada texto com "eco: " na frente.
+pub async fn ws_echo_server() -> String {
+    use futures_util::{SinkExt, StreamExt};
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = l.local_addr().unwrap();
+    tokio::spawn(async move {
+        while let Ok((sock, _)) = l.accept().await {
+            tokio::spawn(async move {
+                let Ok(mut ws) = tokio_tungstenite::accept_async(sock).await else {
+                    return;
+                };
+                let _ = ws
+                    .send(tokio_tungstenite::tungstenite::Message::text("bem-vindo"))
+                    .await;
+                while let Some(Ok(m)) = ws.next().await {
+                    if let tokio_tungstenite::tungstenite::Message::Text(t) = m {
+                        let _ = ws
+                            .send(tokio_tungstenite::tungstenite::Message::text(format!(
+                                "eco: {t}"
+                            )))
+                            .await;
+                    }
+                }
+            });
+        }
+    });
+    format!("ws://{addr}")
 }

@@ -41,7 +41,7 @@ export function statusClass(status: number | null | undefined): string {
 
 export function methodColor(method: string): string {
   const m = method.toLowerCase();
-  return ["get", "post", "put", "patch", "delete"].includes(m) ? `var(--${m})` : "var(--other)";
+  return ["get", "post", "put", "patch", "delete", "ws", "sse"].includes(m) ? `var(--${m})` : "var(--other)";
 }
 
 export function rowsFrom(record: Record<string, string> | undefined | null): { key: string; value: string }[] {

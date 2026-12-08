@@ -376,6 +376,45 @@ fn parse_curl(curl: String) -> CmdResult<Request> {
     raven_core::curl::parse(&curl).map_err(err)
 }
 
+// ---------- WebSocket e SSE ----------
+
+#[tauri::command]
+async fn stream_open(
+    state: State<'_, AppState>,
+    path: Option<String>,
+    request: Request,
+) -> CmdResult<raven_core::stream::Info> {
+    state
+        .session
+        .stream_open(path.as_deref(), request)
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
+fn stream_send(state: State<'_, AppState>, id: String, text: String) -> CmdResult<String> {
+    state.session.stream_send(&id, &text).map_err(err)
+}
+
+#[tauri::command]
+fn stream_close(state: State<'_, AppState>, id: String) -> bool {
+    state.session.stream_close(&id)
+}
+
+#[tauri::command]
+fn stream_messages(
+    state: State<'_, AppState>,
+    id: String,
+    after: u64,
+) -> CmdResult<Vec<raven_core::stream::Message>> {
+    state.session.stream_messages(&id, after).map_err(err)
+}
+
+#[tauri::command]
+fn streams(state: State<'_, AppState>) -> Vec<raven_core::stream::Info> {
+    state.session.streams()
+}
+
 /// Introspecção GraphQL: devolve o `data` (com `__schema`).
 #[tauri::command]
 async fn graphql_schema(
@@ -738,6 +777,11 @@ pub fn run() {
             run_collection,
             load_run_data,
             graphql_schema,
+            stream_open,
+            stream_send,
+            stream_close,
+            stream_messages,
+            streams,
             export_run,
             mock_status,
             start_mock,
