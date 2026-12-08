@@ -209,6 +209,50 @@ pub struct Example {
     pub headers: IndexMap<String, String>,
     #[serde(default)]
     pub body: String,
+    /// Mock: só responde com este exemplo quando a requisição bate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when: Option<ExampleWhen>,
+    /// Mock: espera antes de responder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delay_ms: Option<u64>,
+}
+
+impl Default for Example {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            status: 200,
+            headers: IndexMap::new(),
+            body: String::new(),
+            when: None,
+            delay_ms: None,
+        }
+    }
+}
+
+/// Regras do mock: tudo que estiver preenchido precisa bater.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ExampleWhen {
+    /// Parâmetros do caminho (`:id` da URL).
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    pub params: IndexMap<String, String>,
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    pub query: IndexMap<String, String>,
+    /// Nome sem diferença de maiúsculas.
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    pub headers: IndexMap<String, String>,
+    /// O corpo contém este texto.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub body: String,
+}
+
+impl ExampleWhen {
+    pub fn is_empty(&self) -> bool {
+        self.params.is_empty()
+            && self.query.is_empty()
+            && self.headers.is_empty()
+            && self.body.is_empty()
+    }
 }
 
 fn default_method() -> String {

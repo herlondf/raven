@@ -582,6 +582,7 @@ fn operation(
             status,
             headers,
             body: ex.map(|e| pretty(&e)).unwrap_or_default(),
+            ..Default::default()
         });
     }
     if op.get("callbacks").is_some() {

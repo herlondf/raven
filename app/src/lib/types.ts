@@ -15,11 +15,20 @@ export interface Scripts {
   post?: string;
 }
 
+export interface ExampleWhen {
+  params?: Record<string, string>;
+  query?: Record<string, string>;
+  headers?: Record<string, string>;
+  body?: string;
+}
+
 export interface Example {
   name: string;
   status: number;
   headers?: Record<string, string>;
   body: string;
+  when?: ExampleWhen;
+  delay_ms?: number;
 }
 
 export type Auth =

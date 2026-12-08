@@ -346,6 +346,7 @@ fn har(v: &Value) -> Result<Imported, Error> {
                 status: res["status"].as_u64().unwrap_or(200) as u16,
                 headers,
                 body: body.into(),
+                ..Default::default()
             });
         }
         imp.root.sub(&host).requests.push(req);

@@ -18,6 +18,11 @@ tool create_request '{"folder":"usuarios","request":{"name":"Criar usuário","me
 tool save_example '{"path":"usuarios/criar-usuario.yaml","name":"criado","status":201,"body":"{\"id\": 8, \"name\": \"Bia\", \"token\": \"tok-123\"}"}'
 tool start_mock '{"port":7719}'
 check 'r["mock"]["running"] and len(r["mock"]["routes"]) == 2' "mock com 2 rotas"
+tool save_example '{"path":"usuarios/criar-usuario.yaml","name":"vip","status":202,"when":{"body":"\"vip\": true"},"delay_ms":150,"body":"{\"id\": \"{{$uuid}}\", \"name\": \"{{request.body.name}}\", \"vip\": true}"}'
+VIP=$(curl -s -w ' %{http_code}' -X POST http://127.0.0.1:7719/users -H 'Content-Type: application/json' -d '{"name": "Zé", "vip": true}')
+NORMAL=$(curl -s -w ' %{http_code}' -X POST http://127.0.0.1:7719/users -H 'Content-Type: application/json' -d '{"name": "Bia"}')
+VIP="$VIP" NORMAL="$NORMAL" python3 -c 'import os,sys,json; json.dump({"vip": os.environ["VIP"], "normal": os.environ["NORMAL"]}, open(sys.argv[1], "w"))' "$LAST"
+check 'r["vip"].endswith(" 202") and json.loads(r["vip"][:-4])["name"] == "Zé" and len(json.loads(r["vip"][:-4])["id"]) == 36 and r["normal"].endswith(" 201")' "mock escolhe pela regra do corpo e preenche o template"
 tool set_variable '{"environment":"dev","key":"base_url","value":"http://127.0.0.1:7719"}'
 tool set_variable '{"environment":"dev","key":"api_key","value":"chave-secreta","secret":true}'
 tool set_environment '{"name":"dev"}'

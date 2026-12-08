@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ExampleEditor from "./ExampleEditor.svelte";
   import MarkdownEditor from "./MarkdownEditor.svelte";
   import { onMount } from "svelte";
   import CodeEditor from "./CodeEditor.svelte";
@@ -83,6 +84,8 @@
     ]);
   }
 
+  /** Exemplo aberto para edição na aba Exemplos. */
+  let openEx = $state<number | null>(null);
   type Section = "params" | "auth" | "headers" | "body" | "scripts" | "examples" | "options" | "docs";
   let section = $state<Section>("params");
 
@@ -433,15 +436,25 @@
           {#if tab.examples.length}
             <ul class="examples" data-testid="examples">
               {#each tab.examples as ex, i (i)}
-                <li>
-                  <span class="ex-status">{ex.status}</span>
-                  <span class="ex-name">{ex.name}</span>
-                  <span class="ex-size">{ex.body.length} caracteres</span>
-                  <button class="icon" title="Remover exemplo" onclick={() => tab.examples.splice(i, 1)} data-testid="example-remove-{i}">×</button>
+                <li class:open={openEx === i}>
+                  <button class="ex-head" onclick={() => (openEx = openEx === i ? null : i)} aria-expanded={openEx === i} data-testid="example-open-{i}">
+                    <span class="chev"><Icon name={openEx === i ? "caret-down" : "caret-right"} size={12} /></span>
+                    <span class="ex-status" style:color={ex.status >= 400 ? "var(--danger)" : ex.status >= 300 ? "var(--warn)" : "var(--ok)"}>{ex.status}</span>
+                    <span class="ex-name">{ex.name}</span>
+                    {#if ex.when && Object.keys(ex.when).length}<span class="badge" title="Só responde quando a requisição bate">regras</span>{/if}
+                    {#if ex.delay_ms}<span class="badge">{ex.delay_ms} ms</span>{/if}
+                    <span class="ex-size">{ex.body.length} caracteres</span>
+                  </button>
+                  <button class="icon" title="Remover exemplo" onclick={() => { tab.examples.splice(i, 1); openEx = null; }} data-testid="example-remove-{i}">×</button>
+                  {#if openEx === i}
+                    <div class="ex-body">
+                      {#key tab.id + i}<ExampleEditor {ex} {pathNames} />{/key}
+                    </div>
+                  {/if}
                 </li>
               {/each}
             </ul>
-            <p class="hint">O mock server responde com o primeiro exemplo. O header <code>X-Raven-Example</code> escolhe outro.</p>
+            <p class="hint">O mock responde com o exemplo cujas regras batem, senão com o primeiro sem regras. Corpo aceita <code>{"{{request.params.id}}"}</code> e afins. Ctrl+S salva.</p>
           {:else}
             <p class="empty">Sem exemplos. Envie a requisição e use “Salvar como exemplo” na resposta.</p>
           {/if}
@@ -734,12 +747,56 @@
 
   .examples li {
     display: grid;
-    grid-template-columns: 44px 1fr auto 28px;
+    grid-template-columns: minmax(0, 1fr) 28px;
     align-items: center;
-    gap: 8px;
-    padding: 6px 8px;
+    gap: 4px;
+    padding: 2px 6px 2px 2px;
     border: 1px solid var(--border);
     border-radius: var(--radius);
+  }
+
+  .examples li.open {
+    border-color: var(--border-strong);
+  }
+
+  .ex-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    padding: 6px;
+    background: none;
+    border: 0;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .ex-head .ex-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .chev {
+    color: var(--muted);
+    display: inline-flex;
+  }
+
+  .badge {
+    font-size: 10.5px;
+    padding: 1px 6px;
+    border-radius: 99px;
+    color: var(--accent);
+    background: var(--accent-soft);
+  }
+
+  .ex-body {
+    grid-column: 1 / -1;
+    border-top: 1px solid var(--border);
   }
 
   .ex-status {

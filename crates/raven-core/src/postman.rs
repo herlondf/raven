@@ -233,6 +233,7 @@ fn convert_request(
                 status: res.get("code").and_then(Value::as_u64).unwrap_or(200) as u16,
                 headers,
                 body: res.get("body").and_then(Value::as_str).unwrap_or("").into(),
+                ..Default::default()
             });
         }
     }

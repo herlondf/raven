@@ -34,7 +34,8 @@ mod testutil;
 
 pub use error::Error;
 pub use model::{
-    ApiKeyIn, Auth, Body, Example, GraphQl, OAuthGrant, Part, Request, RequestOptions, Scripts,
+    ApiKeyIn, Auth, Body, Example, ExampleWhen, GraphQl, OAuthGrant, Part, Request, RequestOptions,
+    Scripts,
 };
 pub use session::{
     Event, RunItem, RunOptions, RunReport, SendOutcome, Session, VarInfo, WorkspaceInfo,

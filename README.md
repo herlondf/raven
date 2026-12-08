@@ -39,6 +39,9 @@ Proposta completa: [PROPOSTA.md](./PROPOSTA.md).
 - **Importar do Postman**: collections v2.x e ambientes. Auth vira header; respostas salvas viram exemplos;
   o que não tem equivalente vira aviso.
 - **Mock server**: responde com os exemplos salvos. `{{base_url}}/users/:id` vira a rota `/users/*`.
+  Cada exemplo pode ter regras (parâmetro, query, header ou texto do corpo: `id = 0` responde 404),
+  atraso e templates no corpo e nos headers: `{{request.params.id}}`, `{{request.query.x}}`,
+  `{{request.headers.x}}`, `{{request.body.campo}}`, `{{$uuid}}`, `{{$isoTimestamp}}`…
 - **Webhooks**: recebe qualquer chamada e mostra o que chegou.
 - **Monitors**: rodam uma pasta de tempos em tempos e avisam quando algo falha.
 - **Controle por IA (MCP)**: 47 ferramentas. Tudo que a IA faz aparece na tela.

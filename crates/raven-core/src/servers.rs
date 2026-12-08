@@ -368,6 +368,7 @@ mod tests {
                     status: *st,
                     headers: Default::default(),
                     body: b.to_string(),
+                    ..Default::default()
                 })
                 .collect(),
             ..Default::default()

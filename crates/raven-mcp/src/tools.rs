@@ -391,8 +391,25 @@ pub fn list() -> Vec<Value> {
         tool(
             "save_example",
             "Salvar exemplo",
-            "Guarda uma resposta de exemplo numa requisição (o mock responde com ela).",
-            json!({ "path": path, "name": s("Nome do exemplo"), "status": { "type": "integer" }, "headers": { "type": "object", "additionalProperties": { "type": "string" } }, "body": s("Corpo") }),
+            "Guarda uma resposta de exemplo numa requisição (o mock responde com ela; mesmo nome substitui). Corpo e headers aceitam templates: {{request.params.id}}, {{request.query.x}}, {{request.headers.x}}, {{request.body.campo.sub}}, {{request.method}}, {{$uuid}}, {{$isoTimestamp}}, {{$randomInt}}... when escolhe o exemplo pela requisição (tudo precisa bater; \"*\" = só existir); sem when é o padrão. delay_ms atrasa a resposta.",
+            json!({
+                "path": path,
+                "name": s("Nome do exemplo"),
+                "status": { "type": "integer" },
+                "headers": { "type": "object", "additionalProperties": { "type": "string" } },
+                "body": s("Corpo"),
+                "when": {
+                    "type": "object",
+                    "description": "Regras, ex.: {\"params\": {\"id\": \"0\"}} ou {\"headers\": {\"X-Plano\": \"gold\"}, \"body\": \"texto que o corpo contém\"}",
+                    "properties": {
+                        "params": { "type": "object", "additionalProperties": { "type": "string" } },
+                        "query": { "type": "object", "additionalProperties": { "type": "string" } },
+                        "headers": { "type": "object", "additionalProperties": { "type": "string" } },
+                        "body": { "type": "string" }
+                    }
+                },
+                "delay_ms": { "type": "integer" }
+            }),
             &["path", "name", "body"],
         ),
         tool(
@@ -898,6 +915,16 @@ pub async fn call(session: &Arc<Session>, name: &str, args: Value) -> R {
                     .transpose()?
                     .unwrap_or_default(),
                 body: need(&args, "body")?.into(),
+                when: args
+                    .get("when")
+                    .filter(|w| !w.is_null())
+                    .map(|w| serde_json::from_value::<raven_core::ExampleWhen>(w.clone()))
+                    .transpose()?
+                    .filter(|w| !w.is_empty()),
+                delay_ms: args
+                    .get("delay_ms")
+                    .and_then(Value::as_u64)
+                    .filter(|d| *d > 0),
             };
             let req = s.save_example(path, ex)?;
             Ok(

@@ -511,6 +511,7 @@ mod tests {
             status: 200,
             headers: Default::default(),
             body: r#"{"id":42}"#.into(),
+            ..Default::default()
         });
         let p = ws.create_request(&folder, &r).unwrap();
 
