@@ -127,6 +127,20 @@ fn import_items(
     Ok(())
 }
 
+/// "description" do Postman: texto, ou `{content, type}`.
+fn description(v: Option<&Value>) -> String {
+    match v {
+        Some(Value::String(s)) => s.trim().to_string(),
+        Some(o) => o
+            .get("content")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string(),
+        None => String::new(),
+    }
+}
+
 /// Auth e scripts de collection ou pasta.
 fn folder_config(v: &Value, name: &str, trail: &str, rep: &mut ImportReport) -> FolderConfig {
     let mut cfg = FolderConfig {
@@ -134,6 +148,8 @@ fn folder_config(v: &Value, name: &str, trail: &str, rep: &mut ImportReport) -> 
         ..Default::default()
     };
     cfg.auth = v.get("auth").and_then(|a| convert_auth(a, trail, rep));
+    let d = description(v.get("description").or(v.pointer("/info/description")));
+    cfg.docs = (!d.is_empty()).then_some(d);
     cfg.scripts = convert_events(v.get("event"), trail, rep);
     cfg
 }
@@ -163,6 +179,10 @@ fn convert_request(
         url: convert_url(r.get("url")),
         ..Default::default()
     };
+    req.docs = description(r.get("description"));
+    if req.docs.is_empty() {
+        req.docs = description(item.get("description"));
+    }
     // Valores dos `:id` do caminho.
     if let Some(vars) = r.pointer("/url/variable").and_then(Value::as_array) {
         for v in vars {

@@ -24,6 +24,10 @@ Proposta completa: [PROPOSTA.md](./PROPOSTA.md).
   (buscado por introspecção, com os headers e a auth da requisição).
 - **WebSocket e SSE**: conectar com os headers, a auth e as variáveis da requisição; mandar
   mensagens (WebSocket) e ver tudo numa linha do tempo com filtro.
+- **Documentação**: aba Docs em Markdown em cada requisição e pasta (vem do Postman, OpenAPI,
+  Insomnia e Bruno ao importar) e uma página gerada da collection, com índice, auth, parâmetros,
+  corpo e respostas de exemplo. Exporta HTML (página pronta, claro e escuro) ou Markdown;
+  headers com segredo não aparecem.
 - **Git na árvore**: bolinha nas requisições e pastas mudadas desde o último commit, branch no
   rodapé e um painel com o diff do YAML e commit local (push fica com você).
 - **Comparar respostas**: duas do histórico, ou a mesma requisição em dois ambientes. Mostra
@@ -37,7 +41,7 @@ Proposta completa: [PROPOSTA.md](./PROPOSTA.md).
 - **Mock server**: responde com os exemplos salvos. `{{base_url}}/users/:id` vira a rota `/users/*`.
 - **Webhooks**: recebe qualquer chamada e mostra o que chegou.
 - **Monitors**: rodam uma pasta de tempos em tempos e avisam quando algo falha.
-- **Controle por IA (MCP)**: 46 ferramentas. Tudo que a IA faz aparece na tela.
+- **Controle por IA (MCP)**: 47 ferramentas. Tudo que a IA faz aparece na tela.
 - **Modo gravação**: borra tokens, corpos e caminhos; no Windows liga a porta CDP para o Playwright.
 
 Mock, webhooks, monitors e MCP rodam dentro do app e só escutam em `127.0.0.1`. Fechou o app, param.
@@ -119,6 +123,7 @@ podman run --rm --security-opt label=disable -v "$PWD:$PWD" -w "$PWD" \
 raven-cli -w meu-workspace init --name "Minha API"
 raven-cli -w meu-workspace import export-do-postman.json   # ou openapi.yaml, insomnia.json, .har, pasta do Bruno
 raven-cli -w meu-workspace export-openapi usuarios -o usuarios.openapi.yaml --env dev
+raven-cli -w meu-workspace docs -o api.html                 # ou .md; sem -o, Markdown na tela
 raven-cli -w meu-workspace list
 raven-cli -w meu-workspace send usuarios/criar.yaml --env dev
 raven-cli -w meu-workspace run usuarios --env homolog    # código 1 se algo falhar (CI)

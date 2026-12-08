@@ -1,4 +1,5 @@
 <script lang="ts">
+  import MarkdownEditor from "./MarkdownEditor.svelte";
   import { onMount } from "svelte";
   import CodeEditor from "./CodeEditor.svelte";
   import Icon from "./Icon.svelte";
@@ -82,7 +83,7 @@
     ]);
   }
 
-  type Section = "params" | "auth" | "headers" | "body" | "scripts" | "examples" | "options";
+  type Section = "params" | "auth" | "headers" | "body" | "scripts" | "examples" | "options" | "docs";
   let section = $state<Section>("params");
 
   // Params: linhas da query string, sincronizadas com a URL nos dois sentidos.
@@ -304,6 +305,9 @@
         <button role="tab" aria-selected={section === "options"} onclick={() => (section = "options")} data-testid="tab-options">
           Ajustes{#if optionCount}<span class="count">{optionCount}</span>{/if}
         </button>
+        <button role="tab" aria-selected={section === "docs"} onclick={() => (section = "docs")} data-testid="tab-docs">
+          Docs{#if tab.docs.trim()}<span class="count">•</span>{/if}
+        </button>
       </div>
 
       {#if section === "params"}
@@ -394,6 +398,12 @@
               <p class="hint">Caminho relativo vale a partir da pasta do workspace.</p>
             </div>
           {/if}
+        </div>
+      {:else if section === "docs"}
+        <div class="pane">
+          {#key tab.id}
+            <MarkdownEditor bind:value={tab.docs} testid="req-docs" />
+          {/key}
         </div>
       {:else if section === "scripts"}
         <div class="pane">

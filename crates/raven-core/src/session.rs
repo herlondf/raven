@@ -1379,6 +1379,28 @@ impl Session {
         }
     }
 
+    // ---------- documentação ----------
+
+    /// Documentação gerada de uma pasta ("" = tudo) ou requisição.
+    pub fn docs(&self, target: &str) -> Result<crate::docs::Generated, Error> {
+        crate::docs::generate(&self.workspace()?, target)
+    }
+
+    /// Grava a documentação: HTML (.html/.htm) ou Markdown (o resto).
+    pub fn export_docs(&self, target: &str, file: &std::path::Path) -> Result<(), Error> {
+        let g = self.docs(target)?;
+        let html = file
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("html") || e.eq_ignore_ascii_case("htm"));
+        let out = if html {
+            crate::docs::page(&g)
+        } else {
+            g.markdown
+        };
+        std::fs::write(file, out).map_err(|e| Error::io(file, e))
+    }
+
     // ---------- git ----------
 
     fn ws_root(&self) -> Result<std::path::PathBuf, Error> {

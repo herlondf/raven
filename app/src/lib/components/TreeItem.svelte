@@ -50,6 +50,7 @@
         { label: "Rodar testes da pasta", icon: "play", separator: true, run: () => store.runTarget(p) },
         { label: "Variáveis, headers e scripts", icon: "settings", run: () => { store.folderPath = p; store.view = "folder"; } },
         { label: "Exportar OpenAPI…", icon: "export", run: () => store.exportOpenapi(p) },
+        { label: "Ver documentação", icon: "book", run: () => store.showDocs(p) },
       );
     } else {
       items.push(

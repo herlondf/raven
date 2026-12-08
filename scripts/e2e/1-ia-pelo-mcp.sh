@@ -6,7 +6,7 @@ shot 01-boas-vindas
 rpc '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"e2e","version":"1"}}}' > "$LAST"
 check 'r["result"]["protocolVersion"] == "2025-06-18"' "handshake MCP"
 rpc '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' > "$LAST"
-check 'len(r["result"]["tools"]) >= 46' "lista de ferramentas"
+check 'len(r["result"]["tools"]) >= 47' "lista de ferramentas"
 
 rm -rf /tmp/e2e-demo && mkdir -p /tmp/e2e-demo
 tool create_workspace '{"path":"/tmp/e2e-demo","name":"Loja Demo"}'
@@ -90,6 +90,8 @@ check '"diff" in r and r["a"]["label"].startswith("#")' "compara duas respostas 
 
 tool import_file "{\"file\":\"$PWD/scripts/e2e/fixtures/loja.openapi.yaml\"}"
 check 'r["report"]["kind"] == "openapi" and r["report"]["requests"] == 4 and r["report"]["folders"] == 2' "OpenAPI importado (4 operações em 2 pastas)"
+tool docs "{\"target\":\"$(python3 -c "import json;print(json.load(open('$LAST'))['report']['target'])")\"}"
+check '"Devolve um produto" in r["markdown"] and "Bearer token" in r["markdown"]' "documentação gerada da collection importada"
 tool import_file "{\"file\":\"$PWD/scripts/e2e/fixtures/bruno-loja\"}"
 check 'r["report"]["kind"] == "bruno" and r["report"]["requests"] == 1' "collection do Bruno importada"
 tool export_openapi '{"target":"loja-api"}'

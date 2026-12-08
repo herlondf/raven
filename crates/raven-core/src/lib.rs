@@ -7,6 +7,7 @@ pub mod cookies;
 pub mod curl;
 pub mod data;
 pub mod diff;
+pub mod docs;
 mod error;
 pub mod file;
 pub mod git;

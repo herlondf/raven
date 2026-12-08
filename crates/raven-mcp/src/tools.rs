@@ -76,6 +76,7 @@ fn request_schema() -> Value {
             "method": { "type": "string", "description": "GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS" },
             "url": { "type": "string", "description": "Aceita {{variaveis}} e :parametros no caminho (/users/:id)." },
             "path_params": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Valores dos :parametros do caminho, ex.: {\"id\": \"7\"}" },
+            "docs": { "type": "string", "description": "Documentação em Markdown (aparece na aba Docs e na página gerada)." },
             "headers": { "type": "object", "additionalProperties": { "type": "string" } },
             "body": {
                 "type": "object",
@@ -166,6 +167,17 @@ pub fn list() -> Vec<Value> {
             "Altera campos de uma requisição salva e abre na tela. Só os campos enviados mudam; headers é substituído inteiro.",
             json!({ "path": path, "changes": request_schema() }),
             &["path", "changes"],
+        ),
+        tool(
+            "docs",
+            "Documentação",
+            "Documentação em Markdown de uma pasta (\"\" = workspace inteiro) ou requisição: método, URL, descrição, auth, parâmetros, headers (sem segredos), corpo e respostas de exemplo. file grava em disco (.html vira página pronta, outra extensão grava o Markdown). set_folder_docs troca o texto da própria pasta antes de gerar. A descrição de uma requisição muda com edit_request (campo docs).",
+            json!({
+                "target": s("Pasta ou requisição, ex.: loja-api"),
+                "file": s("Caminho para gravar (.html ou .md)"),
+                "set_folder_docs": s("Novo Markdown da pasta target")
+            }),
+            &[],
         ),
         tool(
             "git",
@@ -583,6 +595,20 @@ pub async fn call(session: &Arc<Session>, name: &str, args: Value) -> R {
             let path = s.create_request(str_arg(&args, "folder").unwrap_or(""), &req)?;
             s.open_request(&path)?;
             Ok(json!({ "path": path, "request": req }))
+        }
+        "docs" => {
+            let target = str_arg(&args, "target").unwrap_or("");
+            if let Some(d) = str_arg(&args, "set_folder_docs") {
+                let mut cfg = s.folder_config(target)?;
+                cfg.docs = Some(d.to_string()).filter(|d| !d.trim().is_empty());
+                s.save_folder_config(target, &cfg)?;
+            }
+            if let Some(f) = str_arg(&args, "file") {
+                s.export_docs(target, std::path::Path::new(f))?;
+                return Ok(json!({ "file": f }));
+            }
+            let g = s.docs(target)?;
+            Ok(json!({ "title": g.title, "markdown": g.markdown }))
         }
         "git" => match str_arg(&args, "action").unwrap_or("status") {
             "status" => Ok(serde_json::to_value(s.git_status()?).unwrap_or_default()),

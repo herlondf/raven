@@ -29,6 +29,13 @@ pub struct Request {
     /// Respostas salvas. O mock server responde com elas.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub examples: Vec<Example>,
+    /// Documentação em Markdown.
+    #[serde(
+        default,
+        alias = "description",
+        skip_serializing_if = "String::is_empty"
+    )]
+    pub docs: String,
 }
 
 /// Ajustes de rede de uma requisição. Ausente = o padrão do workspace.
@@ -260,6 +267,7 @@ impl Default for Request {
             auth: None,
             options: RequestOptions::default(),
             examples: Vec::new(),
+            docs: String::new(),
         }
     }
 }

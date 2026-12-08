@@ -5,6 +5,7 @@
   import { api } from "$lib/api";
   import { recordFrom, rowsFrom } from "$lib/format";
   import AuthEditor from "$lib/components/AuthEditor.svelte";
+  import MarkdownEditor from "$lib/components/MarkdownEditor.svelte";
   import type { Auth, FolderConfig, Row } from "$lib/types";
 
   let cfg = $state<FolderConfig | null>(null);
@@ -15,6 +16,8 @@
   let auth = $state<Auth | null>(null);
   let inheritedAuth = $state<{ auth: Auth; from: string } | null>(null);
   let saved = $state("");
+  let docs = $state("");
+  let docsKey = $state(0);
 
   function build(): FolderConfig {
     const out: FolderConfig = { ...(cfg ?? {}) };
@@ -22,6 +25,7 @@
     out.headers = recordFrom(headers);
     out.scripts = pre.trim() || post.trim() ? { pre: pre.trim() ? pre : undefined, post: post.trim() ? post : undefined } : null;
     out.auth = auth && auth.type !== "inherit" ? JSON.parse(JSON.stringify(auth)) : null;
+    out.docs = docs.trim() ? docs : null;
     return out;
   }
   const dirty = $derived(cfg !== null && JSON.stringify(build()) !== saved);
@@ -35,6 +39,8 @@
       pre = c.scripts?.pre ?? "";
       post = c.scripts?.post ?? "";
       auth = c.auth ? JSON.parse(JSON.stringify(c.auth)) : null;
+      docs = c.docs ?? "";
+      docsKey++;
       saved = JSON.stringify(build());
     }, (e) => store.toast("error", String(e)));
     // A pasta "a/b" herda de "a" (e da raiz): mesma regra de uma requisição em "a/".
@@ -53,11 +59,18 @@
     <h2>{cfg?.name ?? store.folderPath}</h2>
     <span class="muted mono" data-sensitive>collections/{store.folderPath}/_folder.yaml</span>
     <span class="spacer"></span>
+    <button class="btn ghost" onclick={() => store.showDocs(store.folderPath)} data-testid="folder-docs">Ver documentação</button>
     <button class="btn" onclick={() => store.runTarget(store.folderPath)} data-testid="folder-run">Rodar testes</button>
     <button class="btn primary" disabled={!dirty} onclick={save} data-testid="folder-save">Salvar</button>
   </header>
   <div class="body">
     <p class="hint">Tudo aqui vale para as requisições desta pasta e das subpastas. A requisição pode sobrescrever.</p>
+    <h3>Documentação</h3>
+    <div class="docs">
+      {#key docsKey}
+        <MarkdownEditor bind:value={docs} testid="folder-docs" minHeight="120px" />
+      {/key}
+    </div>
     <h3>Variáveis</h3>
     <KeyValueEditor bind:rows={variables} testid="folder-var" />
     <h3>Autenticação</h3>
@@ -82,6 +95,12 @@
     margin: 18px 0 0;
     color: var(--muted);
     font-weight: 600;
+  }
+
+  .docs {
+    display: flex;
+    max-height: 340px;
+    min-height: 150px;
   }
 
   .code {

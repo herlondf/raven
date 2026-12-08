@@ -2,6 +2,15 @@ openapi: 3.0.3
 info:
   title: Loja API
   version: "1.0"
+  description: |
+    API da loja de cafés. Todas as rotas, menos `/saude`, pedem **token**.
+
+    | Ambiente | URL |
+    |---|---|
+    | local | `http://127.0.0.1:7719` |
+tags:
+  - name: Produtos
+    description: Catálogo de cafés, com preço e estoque.
 servers:
   - url: http://127.0.0.1:7719
 security:
@@ -25,6 +34,13 @@ paths:
     get:
       tags: [Produtos]
       summary: Buscar produto
+      description: |
+        Devolve um produto pelo `id`.
+
+        - Responde **404** se o produto não existe.
+        - O preço vem em reais, com duas casas.
+
+        > Resposta em cache por 60 segundos.
       parameters:
         - { name: id, in: path, required: true, schema: { type: integer, example: 42 } }
       responses:

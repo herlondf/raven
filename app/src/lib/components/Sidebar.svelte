@@ -19,6 +19,7 @@
       { label: "Importar…", icon: "import", separator: true, run: () => pickImport("Importar: Postman, OpenAPI, Insomnia ou HAR").then((f) => { if (f) store.importInto(f); }) },
       { label: "Importar pasta do Bruno…", icon: "folder-open", run: () => pickFolder("Pasta da collection do Bruno (com bruno.json)").then((f) => { if (f) store.importInto(f); }) },
       { label: "Exportar OpenAPI…", icon: "export", run: () => store.exportOpenapi("") },
+      { label: "Documentação", icon: "book", run: () => store.showDocs("") },
       { label: "Copiar caminho do workspace", icon: "copy", separator: true, run: () => navigator.clipboard.writeText(store.workspace?.root ?? "") },
     ]);
   }

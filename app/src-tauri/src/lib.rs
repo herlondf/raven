@@ -394,6 +394,38 @@ fn parse_curl(curl: String) -> CmdResult<Request> {
     raven_core::curl::parse(&curl).map_err(err)
 }
 
+// ---------- documentação ----------
+
+#[derive(serde::Serialize)]
+struct DocsPage {
+    title: String,
+    html: String,
+    toc: Vec<raven_core::docs::TocItem>,
+}
+
+#[tauri::command]
+fn render_markdown(text: String) -> String {
+    raven_core::docs::to_html(&text)
+}
+
+#[tauri::command]
+fn docs_page(state: State<'_, AppState>, target: String) -> CmdResult<DocsPage> {
+    let g = state.session.docs(&target).map_err(err)?;
+    Ok(DocsPage {
+        html: raven_core::docs::to_html(&g.markdown),
+        title: g.title,
+        toc: g.toc,
+    })
+}
+
+#[tauri::command]
+fn export_docs(state: State<'_, AppState>, target: String, file: String) -> CmdResult<()> {
+    state
+        .session
+        .export_docs(&target, std::path::Path::new(&file))
+        .map_err(err)
+}
+
 // ---------- git ----------
 
 #[tauri::command]
@@ -856,6 +888,9 @@ pub fn run() {
             run_collection,
             load_run_data,
             graphql_schema,
+            render_markdown,
+            docs_page,
+            export_docs,
             git_status,
             git_diff,
             git_commit,

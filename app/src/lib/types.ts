@@ -78,6 +78,7 @@ export interface Request {
   options?: RequestOptions;
   path_params?: Record<string, string>;
   examples?: Example[];
+  docs?: string;
 }
 
 export interface Header {
@@ -148,6 +149,13 @@ export interface FolderConfig {
   variables?: Record<string, string>;
   headers?: Record<string, string>;
   scripts?: Scripts | null;
+  docs?: string | null;
+}
+
+export interface DocsPage {
+  title: string;
+  html: string;
+  toc: { depth: number; title: string; id: string; method?: string }[];
 }
 
 export interface RunOptions {

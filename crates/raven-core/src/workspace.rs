@@ -106,6 +106,13 @@ pub struct FolderConfig {
     /// Vale para as requisições (e subpastas) que não definem a própria.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth: Option<crate::Auth>,
+    /// Documentação da pasta em Markdown.
+    #[serde(
+        default,
+        alias = "description",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub docs: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

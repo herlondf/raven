@@ -442,6 +442,19 @@ fn insomnia_auth(a: &Value) -> Option<Auth> {
 }
 
 /// Requisição no formato do Insomnia (é igual nas versões 4 e 5).
+/// "description" (v4) ou "meta.description" (v5).
+fn insomnia_docs(v: &Value) -> String {
+    let d = s(v, "description");
+    let d = if d.is_empty() {
+        v.pointer("/meta/description")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+    } else {
+        d
+    };
+    d.trim().to_string()
+}
+
 fn insomnia_request(r: &Value, warnings: &mut Vec<String>) -> Request {
     let method = s(r, "method").to_uppercase();
     let mut req = Request {
@@ -457,6 +470,7 @@ fn insomnia_request(r: &Value, warnings: &mut Vec<String>) -> Request {
     if req.name.is_empty() {
         req.name = name_from(&req.method, &req.url);
     }
+    req.docs = insomnia_docs(r);
     let on = |x: &Value| x.get("disabled").and_then(Value::as_bool) != Some(true);
     let mut query = Vec::new();
     for p in r["parameters"]
@@ -588,6 +602,7 @@ fn insomnia_v4(v: &Value) -> Result<Imported, Error> {
             match s(r, "_type") {
                 "request_group" => {
                     let mut f = Folder::new(s(r, "name"));
+                    f.config.docs = Some(insomnia_docs(r)).filter(|d| !d.is_empty());
                     if let Some(env) = r.get("environment").filter(|e| e.is_object()) {
                         let mut kv = Vec::new();
                         flatten("", env, &mut kv);
@@ -659,6 +674,7 @@ fn insomnia_v5(v: &Value) -> Result<Imported, Error> {
         for it in items.as_array().into_iter().flatten() {
             if it.get("children").is_some() {
                 let mut f = Folder::new(s(it, "name"));
+                f.config.docs = Some(insomnia_docs(it)).filter(|d| !d.is_empty());
                 if let Some(env) = it.get("environment").filter(|e| e.is_object()) {
                     let mut kv = Vec::new();
                     flatten("", env, &mut kv);

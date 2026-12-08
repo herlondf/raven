@@ -237,6 +237,14 @@ pub fn parse(v: &Value) -> Result<Imported, Error> {
         root: Folder::new(title),
         ..Default::default()
     };
+    let api_docs = v
+        .pointer("/info/description")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    if !api_docs.is_empty() {
+        imp.root.config.docs = Some(api_docs.into());
+    }
     let base = base_url(v);
     imp.root
         .config
@@ -303,7 +311,20 @@ pub fn parse(v: &Value) -> Result<Imported, Error> {
                 .and_then(Value::as_str)
                 .filter(|t| !t.is_empty());
             match tag {
-                Some(t) => imp.root.sub(t).requests.push(req),
+                Some(t) => {
+                    let docs = v["tags"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .find(|x| s(x, "name") == t)
+                        .map(|x| s(x, "description").trim().to_string())
+                        .filter(|d| !d.is_empty());
+                    let f = imp.root.sub(t);
+                    if f.config.docs.is_none() {
+                        f.config.docs = docs;
+                    }
+                    f.requests.push(req)
+                }
                 None => imp.root.requests.push(req),
             }
         }
@@ -347,6 +368,7 @@ fn operation(
         name,
         method: method.to_uppercase(),
         url: format!("{{{{base_url}}}}{url_path}"),
+        docs: s(op, "description").trim().to_string(),
         ..Default::default()
     };
 
@@ -642,6 +664,9 @@ pub fn export(title: &str, server: &str, reqs: &[(String, Request)]) -> (String,
             id.push('2');
         }
         let mut op = json!({ "summary": r.name, "operationId": id });
+        if !r.docs.trim().is_empty() {
+            op["description"] = json!(r.docs.trim());
+        }
         if let Some(tag) = file
             .rsplit_once('/')
             .map(|(d, _)| d.split('/').next().unwrap_or(d))
@@ -810,7 +835,8 @@ mod tests {
 
     const PETS: &str = r##"
 openapi: 3.0.3
-info: { title: Pet Store }
+info: { title: Pet Store, description: "API dos **pets**." }
+tags: [{ name: pets, description: Cães e gatos }]
 servers:
   - url: "https://{amb}.pets.com/v1"
     variables: { amb: { default: api } }
@@ -822,6 +848,7 @@ paths:
     get:
       tags: [pets]
       summary: Buscar pet
+      description: Um pet pelo id.
       parameters:
         - { name: detalhes, in: query, required: true, schema: { type: boolean } }
         - { name: X-Trace, in: header, schema: { type: string, example: abc } }
@@ -869,6 +896,10 @@ components:
         let v: Value = serde_yaml_ng::from_str(PETS).unwrap();
         let imp = parse(&v).unwrap();
         assert_eq!(imp.root.name, "Pet Store");
+        assert_eq!(imp.root.config.docs.as_deref(), Some("API dos **pets**."));
+        let pets = imp.root.folders.iter().find(|f| f.name == "pets").unwrap();
+        assert_eq!(pets.config.docs.as_deref(), Some("Cães e gatos"));
+        assert!(pets.requests.iter().any(|r| r.docs == "Um pet pelo id."));
         assert_eq!(
             imp.root.config.variables["base_url"],
             "https://api.pets.com/v1"

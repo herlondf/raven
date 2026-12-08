@@ -4,6 +4,7 @@
   import CodeDialog from "$lib/components/CodeDialog.svelte";
   import CompareDialog from "$lib/components/CompareDialog.svelte";
   import GitDialog from "$lib/components/GitDialog.svelte";
+  import DocsView from "$lib/views/DocsView.svelte";
   import Modal from "$lib/components/Modal.svelte";
   import ContextMenu from "$lib/components/ContextMenu.svelte";
   import Palette from "$lib/components/Palette.svelte";
@@ -144,7 +145,7 @@
       <nav class="rail" aria-label="Seções">
         {#each NAV as [view, icon, label] (view)}
           <button
-            class:active={store.view === view || (view === "requests" && store.view === "folder")}
+            class:active={store.view === view || (view === "requests" && (store.view === "folder" || store.view === "docs"))}
             onclick={() => (store.view = view)}
             title="{label} (Ctrl+{NAV.findIndex((n) => n[0] === view) + 1})"
             aria-label={label}
@@ -174,6 +175,8 @@
         {/if}
       {:else if store.view === "environments"}
         <EnvironmentsView />
+      {:else if store.view === "docs"}
+        <DocsView />
       {:else if store.view === "folder"}
         {#key store.folderPath}<FolderView />{/key}
       {:else if store.view === "runner"}

@@ -157,6 +157,9 @@ fn request(text: &str, file_stem: &str, warnings: &mut Vec<String>) -> Option<(i
         url: info.get("url").cloned().unwrap_or_default(),
         ..Default::default()
     };
+    if let Some(d) = find(&bs, "docs") {
+        req.docs = d.lines.join("\n").trim().to_string();
+    }
     if let Some(h) = find(&bs, "headers") {
         for (k, v) in h.pairs() {
             if !k.eq_ignore_ascii_case("content-type") {
@@ -242,6 +245,10 @@ fn walk(dir: &Path, into: &mut Folder, warnings: &mut Vec<String>) -> Result<(),
                 }
                 if let Some(h) = find(&bs, "headers") {
                     f.config.headers = h.pairs();
+                }
+                if let Some(d) = find(&bs, "docs") {
+                    let d = d.lines.join("\n").trim().to_string();
+                    f.config.docs = (!d.is_empty()).then_some(d);
                 }
                 let mode = find(&bs, "auth")
                     .and_then(|a| a.pairs().get("mode").cloned())
@@ -402,6 +409,10 @@ body:json {
 tests {
   test("ok", function() { expect(res.getStatus()).to.equal(201); });
 }
+
+docs {
+  Cria o pedido. **Precisa** de token.
+}
 "#,
         )
         .unwrap();
@@ -417,6 +428,12 @@ tests {
         .unwrap();
         let imp = parse_dir(d).unwrap();
         assert_eq!(imp.root.name, "Loja");
+        let criar = imp.root.folders[0]
+            .requests
+            .iter()
+            .find(|r| r.name == "Criar pedido")
+            .unwrap();
+        assert_eq!(criar.docs, "Cria o pedido. **Precisa** de token.");
         let f = &imp.root.folders[0];
         assert_eq!(
             f.config.auth,

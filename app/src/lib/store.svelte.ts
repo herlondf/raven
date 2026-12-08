@@ -44,7 +44,8 @@ export type View =
   | "webhook"
   | "monitors"
   | "history"
-  | "settings";
+  | "settings"
+  | "docs";
 
 export interface PartRow {
   key: string;
@@ -78,6 +79,8 @@ export interface Tab {
   /** Mensagem sendo escrita (WebSocket). Não vai para o arquivo. */
   streamDraft?: string;
   examples: Example[];
+  /** Documentação em Markdown. */
+  docs: string;
   /** Snapshot do que está no disco, para saber se há alteração. */
   saved: string;
   outcome: SendOutcome | null;
@@ -168,6 +171,7 @@ export function toRequest(t: Tab): Request {
   for (const n of pathParams(t.url)) if (t.pathParams[n]) pp[n] = t.pathParams[n];
   if (Object.keys(pp).length) req.path_params = pp;
   if (t.examples.length) req.examples = t.examples;
+  if (t.docs.trim()) req.docs = t.docs;
   return req;
 }
 
@@ -200,6 +204,7 @@ function tabFrom(path: string | null, req: Request, saved = true): Tab {
     options: { ...(req.options ?? {}) },
     pathParams: { ...(req.path_params ?? {}) },
     examples: req.examples ?? [],
+    docs: req.docs ?? "",
     saved: "",
     outcome: null,
     sending: false,
@@ -217,6 +222,7 @@ export function fillTab(t: Tab, req: Request) {
     path: t.path,
     name: t.path ? t.name : fresh.name,
     examples: t.examples,
+    docs: t.docs,
     saved: t.saved,
     outcome: t.outcome,
     sending: t.sending,
@@ -295,6 +301,12 @@ class Store {
   palette = $state<"commands" | "requests" | null>(null);
   /** Aba cujo código está sendo mostrado (diálogo "Gerar código"). */
   codeFor = $state<string | null>(null);
+  /** Pasta da documentação gerada ("" = workspace). */
+  docsTarget = $state("");
+  showDocs(target: string) {
+    this.docsTarget = target;
+    this.view = "docs";
+  }
   /** Aba cujo "Comparar respostas" está aberto. */
   compareFor = $state<string | null>(null);
   /** Filtro da árvore. */

@@ -73,6 +73,15 @@ enum Cmd {
         #[arg(short, long)]
         env: Option<String>,
     },
+    /// Gera a documentação (HTML se o arquivo terminar em .html, senão Markdown).
+    Docs {
+        /// Pasta ou requisição, relativo a collections/. Vazio = tudo.
+        #[arg(default_value = "")]
+        target: String,
+        /// Arquivo de saída (sem ele, escreve o Markdown na tela).
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+    },
     /// Cria um workspace novo.
     Init {
         #[arg(long)]
@@ -223,6 +232,16 @@ async fn run(cli: Cli) -> Result<ExitCode, raven_core::Error> {
                     eprintln!("OpenAPI em {}", f.display());
                 }
                 None => print!("{yaml}"),
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Docs { target, out } => {
+            match out {
+                Some(f) => {
+                    session.export_docs(&target, &f)?;
+                    eprintln!("Documentação em {}", f.display());
+                }
+                None => print!("{}", session.docs(&target)?.markdown),
             }
             Ok(ExitCode::SUCCESS)
         }
