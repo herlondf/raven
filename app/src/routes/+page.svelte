@@ -225,7 +225,7 @@
 
 <style>
   .loading {
-    height: 100vh;
+    height: calc(100vh / var(--zoom, 1));
     display: grid;
     place-items: center;
     color: var(--muted);
@@ -236,7 +236,7 @@
     display: grid;
     grid-template-columns: 48px 268px minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr) 24px;
-    height: 100vh;
+    height: calc(100vh / var(--zoom, 1));
   }
 
   .app.no-ws {

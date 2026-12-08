@@ -79,7 +79,7 @@
     ]);
   }
 
-  type Section = "params" | "auth" | "headers" | "body" | "scripts" | "examples";
+  type Section = "params" | "auth" | "headers" | "body" | "scripts" | "examples" | "options";
   let section = $state<Section>("params");
 
   // Params: linhas da query string, sincronizadas com a URL nos dois sentidos.
@@ -93,6 +93,17 @@
     tab.url = withQuery(tab.url, paramRows);
   }
   const paramCount = $derived(parseQuery(tab.url).length);
+  const optionCount = $derived(
+    [tab.options.timeout_ms, tab.options.follow_redirects, tab.options.verify_tls].filter((v) => v != null && v !== 0).length,
+  );
+
+  /** Tri-estado dos ajustes: null = padrão do workspace. */
+  function tri(v: boolean | null | undefined): string {
+    return v == null ? "" : v ? "sim" : "nao";
+  }
+  function fromTri(s: string): boolean | null {
+    return s === "" ? null : s === "sim";
+  }
 
   // Auth herdada (para mostrar de onde vem).
   let inheritedAuth = $state<{ auth: Auth; from: string } | null>(null);
@@ -244,6 +255,9 @@
         <button role="tab" aria-selected={section === "examples"} onclick={() => (section = "examples")} data-testid="tab-examples">
           Exemplos{#if tab.examples.length}<span class="count">{tab.examples.length}</span>{/if}
         </button>
+        <button role="tab" aria-selected={section === "options"} onclick={() => (section = "options")} data-testid="tab-options">
+          Ajustes{#if optionCount}<span class="count">{optionCount}</span>{/if}
+        </button>
       </div>
 
       {#if section === "params"}
@@ -251,6 +265,38 @@
         <p class="hint">Editar aqui muda a URL, e o contrário também.</p>
       {:else if section === "auth"}
         <div data-sensitive><AuthEditor bind:auth={tab.auth} inherited={inheritedAuth} /></div>
+      {:else if section === "options"}
+        <div class="options">
+          <label for="opt-timeout">Timeout</label>
+          <div class="inline">
+            <input
+              id="opt-timeout"
+              class="field mono"
+              type="number"
+              min="0"
+              step="1000"
+              placeholder="padrão"
+              value={tab.options.timeout_ms ?? ""}
+              oninput={(e) => (tab.options.timeout_ms = e.currentTarget.value === "" ? null : Number(e.currentTarget.value))}
+              data-testid="opt-timeout"
+            />
+            <span class="muted">ms (vazio = o do workspace, 60 s)</span>
+          </div>
+          <label for="opt-redirects">Seguir redirecionamentos</label>
+          <select id="opt-redirects" class="field" value={tri(tab.options.follow_redirects)} onchange={(e) => (tab.options.follow_redirects = fromTri(e.currentTarget.value))} data-testid="opt-redirects">
+            <option value="">Padrão (sim, até 10)</option>
+            <option value="sim">Sim</option>
+            <option value="nao">Não: mostra o 3xx</option>
+          </select>
+          <label for="opt-tls">Verificar certificado TLS</label>
+          <select id="opt-tls" class="field" value={tri(tab.options.verify_tls)} onchange={(e) => (tab.options.verify_tls = fromTri(e.currentTarget.value))} data-testid="opt-tls">
+            <option value="">Padrão do workspace</option>
+            <option value="sim">Sim</option>
+            <option value="nao">Não: aceita autoassinado (só desenvolvimento)</option>
+          </select>
+          <span></span>
+          <p class="hint">Proxy, CA própria e cookies ficam em Ajustes &gt; Rede (valem para o workspace).</p>
+        </div>
       {:else if section === "headers"}
         <div data-sensitive><KeyValueEditor bind:rows={tab.headers} testid="header" /></div>
         {#if tab.path && parentOf(tab.path)}
@@ -493,6 +539,34 @@
     font-family: var(--mono);
     font-size: 11.5px;
     opacity: 0.85;
+  }
+
+  .options {
+    display: grid;
+    grid-template-columns: 180px minmax(0, 360px);
+    align-items: center;
+    gap: 10px 14px;
+    padding: 14px;
+    font-size: 13px;
+  }
+
+  .options label {
+    color: var(--muted);
+  }
+
+  .options .inline {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .options input[type="number"] {
+    width: 120px;
+  }
+
+  .options .hint {
+    margin: 0;
+    padding: 0;
   }
 
   .request {

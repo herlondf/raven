@@ -189,7 +189,8 @@
 html,
 body {
   margin: 0;
-  height: 100%;
+  /* Com zoom no <html>, 100vh encolhe junto: divide para ocupar a janela. */
+  height: calc(100vh / var(--zoom, 1));
 }
 
 button,

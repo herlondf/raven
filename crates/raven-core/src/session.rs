@@ -28,6 +28,8 @@ pub enum Event {
     },
     WorkspaceClosed,
     TreeChanged,
+    /// Cookies apagados pela tela ou pela IA (os que chegam vêm junto com RequestSent).
+    CookiesChanged,
     EnvironmentsChanged {
         name: Option<String>,
     },
@@ -144,7 +146,9 @@ struct State {
 }
 
 pub struct Session {
-    client: reqwest::Client,
+    /// Um cliente por combinação de ajustes de rede (redirecionamento, TLS, proxy...).
+    clients: Mutex<HashMap<String, reqwest::Client>>,
+    cookies: Arc<crate::cookies::CookieJar>,
     state: RwLock<State>,
     listeners: RwLock<Vec<Listener>>,
     pub(crate) servers: Mutex<crate::servers::Servers>,
@@ -209,7 +213,10 @@ impl Session {
                         .insert("Authorization".into(), "Bearer <token OAuth 2>".into());
                 }
             }
-            Some(a) => crate::auth::apply(&self.client, &self.oauth, &a, &mut req, &vars).await?,
+            Some(a) => {
+                let client = self.client_for(&req.options)?;
+                crate::auth::apply(&client, &self.oauth, &a, &mut req, &vars).await?
+            }
             None => {}
         }
         req.auth = None;
@@ -254,7 +261,8 @@ impl Session {
 
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
-            client: crate::http::client(),
+            clients: Mutex::default(),
+            cookies: Arc::default(),
             state: RwLock::default(),
             listeners: RwLock::default(),
             servers: Mutex::default(),
@@ -273,8 +281,72 @@ impl Session {
         }
     }
 
-    pub fn client(&self) -> &reqwest::Client {
-        &self.client
+    /// Cliente HTTP para os ajustes da requisição e da rede do workspace.
+    fn client_for(&self, opts: &crate::RequestOptions) -> Result<reqwest::Client, Error> {
+        let ws = self.workspace().ok();
+        let net = ws
+            .as_ref()
+            .map(|w| w.config.network.clone())
+            .unwrap_or_default();
+        let follow = opts.follow_redirects.unwrap_or(true);
+        let verify = opts.verify_tls.unwrap_or(net.verify_tls);
+        let timeout = opts.timeout_ms.unwrap_or(net.timeout_ms).max(1);
+        let ca = match (&ws, net.ca_cert.trim()) {
+            (_, "") => None,
+            (Some(w), p) => Some(w.root.join(p)),
+            (None, p) => Some(PathBuf::from(p)),
+        };
+        let key = format!(
+            "{follow}|{verify}|{timeout}|{}|{:?}|{}",
+            net.proxy, ca, net.cookies
+        );
+        if let Some(c) = self.clients.lock().unwrap().get(&key) {
+            return Ok(c.clone());
+        }
+        let mut b = reqwest::Client::builder()
+            .user_agent(concat!("Raven/", env!("CARGO_PKG_VERSION")))
+            .timeout(std::time::Duration::from_millis(timeout))
+            .redirect(if follow {
+                reqwest::redirect::Policy::limited(10)
+            } else {
+                reqwest::redirect::Policy::none()
+            })
+            .danger_accept_invalid_certs(!verify);
+        if !net.proxy.trim().is_empty() {
+            let p = reqwest::Proxy::all(net.proxy.trim())
+                .map_err(|e| Error::Other(format!("proxy inválido ({}): {e}", net.proxy)))?;
+            b = b.proxy(p);
+        }
+        if let Some(path) = ca {
+            let pem = std::fs::read(&path).map_err(|e| Error::Io {
+                path: path.clone(),
+                source: e,
+            })?;
+            let cert = reqwest::Certificate::from_pem(&pem).map_err(|e| {
+                Error::Other(format!("certificado inválido em {}: {e}", path.display()))
+            })?;
+            b = b.add_root_certificate(cert);
+        }
+        if net.cookies {
+            b = b.cookie_provider(self.cookies.clone());
+        }
+        let c = b
+            .build()
+            .map_err(|e| Error::Other(format!("cliente HTTP: {e}")))?;
+        self.clients.lock().unwrap().insert(key, c.clone());
+        Ok(c)
+    }
+
+    /// Cookies guardados no workspace aberto.
+    pub fn cookies(&self) -> Vec<crate::cookies::Cookie> {
+        self.cookies.list()
+    }
+
+    /// Apaga cookies: de um domínio (e nome), ou todos. Devolve quantos.
+    pub fn delete_cookies(&self, domain: Option<&str>, name: Option<&str>) -> usize {
+        let n = self.cookies.remove(domain, name);
+        self.emit(Event::CookiesChanged);
+        n
     }
 
     /// Cópia do workspace aberto.
@@ -332,6 +404,8 @@ impl Session {
                 recording: st.recording,
             };
         }
+        self.cookies.clear();
+        self.clients.lock().unwrap().clear();
         self.restart_monitors();
         let info = self.info().expect("acabou de abrir");
         self.emit(Event::WorkspaceOpened { info: info.clone() });
@@ -432,6 +506,14 @@ impl Session {
         f(&mut ws.config);
         ws.save_config()?;
         Ok(ws.config.clone())
+    }
+
+    /// Troca a configuração de rede do workspace.
+    pub fn set_network(&self, net: crate::workspace::NetworkConfig) -> Result<(), Error> {
+        self.update_config(|c| c.network = net)?;
+        // Ajuste novo, cliente novo (a chave do cache já muda, mas libera os antigos).
+        self.clients.lock().unwrap().clear();
+        Ok(())
     }
 
     /// Importa um JSON exportado do Postman (collection ou ambiente).
@@ -773,9 +855,16 @@ impl Session {
             Some(a) if *a != crate::Auth::Inherit => Some(a.clone()),
             _ => inherited.auth.as_ref().map(|(a, _)| a.clone()),
         };
+        let client = match self.client_for(&req.options) {
+            Ok(c) => c,
+            Err(e) => {
+                self.commit_changes(ws.as_ref(), env_name.as_deref(), &env_changes, &var_changes)?;
+                return Err(e);
+            }
+        };
         if let Some(auth) = auth
             && let Err(e) =
-                crate::auth::apply(&self.client, &self.oauth, &auth, &mut req, &all_vars).await
+                crate::auth::apply(&client, &self.oauth, &auth, &mut req, &all_vars).await
         {
             self.commit_changes(ws.as_ref(), env_name.as_deref(), &env_changes, &var_changes)?;
             return Err(e);
@@ -793,7 +882,7 @@ impl Session {
             body: body_text(&req.body).map(|b| resolve_vars(&b, &all_vars)),
         });
 
-        let response = match crate::http::send(&self.client, &req, &all_vars).await {
+        let response = match crate::http::send(&client, &req, &all_vars).await {
             Ok(r) => r,
             Err(e) => {
                 self.commit_changes(ws.as_ref(), env_name.as_deref(), &env_changes, &var_changes)?;
@@ -1186,6 +1275,43 @@ mod tests {
             "{code}"
         );
         assert!(!code.contains("{{"), "{code}");
+    }
+
+    #[tokio::test]
+    async fn cookies_e_redirecionamento() {
+        let (s, _) = session_with_ws();
+        let base = echo_server().await;
+        let get = |url: String, options: crate::RequestOptions| Request {
+            url,
+            options,
+            ..Default::default()
+        };
+        let o = s
+            .send(
+                None,
+                get(format!("{base}/set-cookie/sessao=abc"), Default::default()),
+            )
+            .await;
+        assert_eq!(o.error, None);
+        assert_eq!(s.cookies().len(), 1);
+        let o = s
+            .send(None, get(format!("{base}/eco"), Default::default()))
+            .await;
+        let echo: serde_json::Value = serde_json::from_str(&o.response.unwrap().body).unwrap();
+        assert_eq!(echo["headers"]["cookie"], "sessao=abc");
+        assert_eq!(s.delete_cookies(None, None), 1);
+
+        // Segue o redirecionamento por padrão; com follow_redirects=false, não.
+        let o = s
+            .send(None, get(format!("{base}/redirect"), Default::default()))
+            .await;
+        assert_eq!(o.response.unwrap().status, 200);
+        let no = crate::RequestOptions {
+            follow_redirects: Some(false),
+            ..Default::default()
+        };
+        let o = s.send(None, get(format!("{base}/redirect"), no)).await;
+        assert_eq!(o.response.unwrap().status, 302);
     }
 
     #[tokio::test]

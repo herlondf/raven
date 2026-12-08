@@ -20,9 +20,31 @@ pub struct Request {
     /// Autenticação. Ausente: herda da pasta (e a pasta, da de cima).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth: Option<Auth>,
+    /// Timeout, redirecionamentos e TLS só desta requisição.
+    #[serde(default, skip_serializing_if = "RequestOptions::is_default")]
+    pub options: RequestOptions,
     /// Respostas salvas. O mock server responde com elas.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub examples: Vec<Example>,
+}
+
+/// Ajustes de rede de uma requisição. Ausente = o padrão do workspace.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RequestOptions {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_ms: Option<u64>,
+    /// Padrão: segue (até 10).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follow_redirects: Option<bool>,
+    /// Padrão: verifica (ou o que o workspace disser).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verify_tls: Option<bool>,
+}
+
+impl RequestOptions {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// Autenticação da requisição ou da pasta. Os campos aceitam `{{variáveis}}`.
@@ -157,6 +179,7 @@ impl Default for Request {
             body: None,
             scripts: None,
             auth: None,
+            options: RequestOptions::default(),
             examples: Vec::new(),
         }
     }

@@ -6,6 +6,7 @@ import { api } from "./api";
 import { recordFrom, rowsFrom } from "./format";
 import type {
   Auth,
+  RequestOptions,
   BodyMode,
   Example,
   McpInfo,
@@ -59,6 +60,7 @@ export interface Tab {
   post: string;
   /** `null` = herda da pasta. */
   auth: Auth | null;
+  options: RequestOptions;
   examples: Example[];
   /** Snapshot do que está no disco, para saber se há alteração. */
   saved: string;
@@ -139,6 +141,11 @@ export function toRequest(t: Tab): Request {
   if (t.post.trim()) scripts.post = t.post;
   if (scripts.pre || scripts.post) req.scripts = scripts;
   if (t.auth && t.auth.type !== "inherit") req.auth = JSON.parse(JSON.stringify(t.auth));
+  const o: RequestOptions = {};
+  if (t.options.timeout_ms != null && t.options.timeout_ms > 0) o.timeout_ms = t.options.timeout_ms;
+  if (t.options.follow_redirects != null) o.follow_redirects = t.options.follow_redirects;
+  if (t.options.verify_tls != null) o.verify_tls = t.options.verify_tls;
+  if (Object.keys(o).length) req.options = o;
   if (t.examples.length) req.examples = t.examples;
   return req;
 }
@@ -166,6 +173,7 @@ function tabFrom(path: string | null, req: Request, saved = true): Tab {
     pre: req.scripts?.pre ?? "",
     post: req.scripts?.post ?? "",
     auth: req.auth ? JSON.parse(JSON.stringify(req.auth)) : null,
+    options: { ...(req.options ?? {}) },
     examples: req.examples ?? [],
     saved: "",
     outcome: null,
@@ -213,6 +221,8 @@ class Store {
   folderPath = $state("");
   envSelected = $state<string | null>(null);
   envVersion = $state(0);
+  /** Muda quando os cookies podem ter mudado (envio ou limpeza). */
+  cookieVersion = $state(0);
   /** Muda a cada alteração na árvore (arquivos de requisição ou pasta). */
   treeVersion = $state(0);
   historyVersion = $state(0);
@@ -362,6 +372,9 @@ class Store {
         this.activeTabId = null;
         this.recent = (await api.appState()).recent;
         break;
+      case "cookies_changed":
+        this.cookieVersion++;
+        break;
       case "tree_changed":
         this.treeVersion++;
         this.refreshVars(true);
@@ -387,6 +400,7 @@ class Store {
       case "request_sent":
         await this.onSent(e.outcome);
         this.historyVersion++;
+        this.cookieVersion++;
         break;
       case "run_started":
         this.view = "runner";

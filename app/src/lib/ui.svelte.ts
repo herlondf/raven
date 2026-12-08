@@ -56,6 +56,7 @@ class Ui {
         root.dataset.theme = this.resolved;
         root.dataset.density = this.density;
         root.style.zoom = String(this.zoom);
+        root.style.setProperty("--zoom", String(this.zoom));
         localStorage.setItem(
           KEY,
           JSON.stringify({ theme: this.theme, density: this.density, zoom: this.zoom, layout: this.layout, split: this.split }),

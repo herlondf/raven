@@ -1,7 +1,7 @@
 <script lang="ts">
   import { store } from "$lib/store.svelte";
   import { api, pickJson } from "$lib/api";
-  import type { ImportReport } from "$lib/types";
+  import type { Cookie, ImportReport, NetworkConfig } from "$lib/types";
   import Icon from "$lib/components/Icon.svelte";
   import { ui, type ThemeChoice } from "$lib/ui.svelte";
 
@@ -16,6 +16,53 @@
   let showToken = $state(false);
   let report = $state<ImportReport | null>(null);
   let copied = $state("");
+
+  // Rede e cookies do workspace.
+  let net = $state<NetworkConfig | null>(null);
+  let netSaved = $state("");
+  let cookies = $state<Cookie[]>([]);
+  const netDirty = $derived(net !== null && JSON.stringify(net) !== netSaved);
+
+  async function loadNet() {
+    if (!store.workspace) return;
+    // O núcleo omite o que é padrão; completa aqui.
+    const r = await api.networkConfig().catch(() => null);
+    net = r && { proxy: "", verify_tls: true, ca_cert: "", timeout_ms: 60000, cookies: true, ...r };
+    netSaved = JSON.stringify(net);
+  }
+  async function loadCookies() {
+    cookies = store.workspace ? await api.cookies().catch(() => []) : [];
+  }
+  $effect(() => {
+    void store.workspace?.root;
+    loadNet();
+  });
+  $effect(() => {
+    void store.workspace?.root;
+    void store.cookieVersion;
+    loadCookies();
+  });
+
+  async function saveNet() {
+    if (!net) return;
+    const n = $state.snapshot(net);
+    const ok = await store.attempt(async () => {
+      await api.setNetworkConfig(n);
+      return true;
+    }, "Rede salva");
+    if (ok) netSaved = JSON.stringify(n);
+  }
+
+  async function delCookie(c: Cookie | null) {
+    const n = await store.attempt(() => api.deleteCookies(c?.domain ?? null, c?.name ?? null));
+    if (n !== undefined) store.toast("ok", c ? `Cookie ${c.name} apagado` : `${n} cookie(s) apagado(s)`);
+    loadCookies();
+  }
+
+  function expires(c: Cookie) {
+    if (!c.expires) return "sessão";
+    return new Date(c.expires * 1000).toLocaleString();
+  }
 
   const mcp = $derived(store.mcp);
   const claudeCmd = $derived(
@@ -82,6 +129,53 @@
         </div>
       </div>
     </section>
+
+    {#if store.workspace && net}
+      <section class="card" data-testid="settings-network">
+        <h3>Rede</h3>
+        <p class="hint">Vale para todas as requisições deste workspace (fica no raven.yaml). A aba Ajustes da requisição pode mudar timeout, redirecionamento e TLS.</p>
+        <div class="prefs">
+          <label class="label" for="net-proxy">Proxy</label>
+          <input id="net-proxy" class="field mono" bind:value={net.proxy} placeholder="http://proxy:3128 ou socks5://127.0.0.1:1080" spellcheck="false" data-testid="net-proxy" />
+          <label class="label" for="net-timeout">Timeout</label>
+          <div class="inline"><input id="net-timeout" class="field mono num" type="number" min="1000" step="1000" bind:value={net.timeout_ms} data-testid="net-timeout" /><span class="muted">ms</span></div>
+          <label class="label" for="net-ca">CA própria</label>
+          <input id="net-ca" class="field mono" bind:value={net.ca_cert} placeholder="certs/ca.pem (PEM, relativo ao workspace)" spellcheck="false" data-testid="net-ca" />
+          <span class="label">TLS</span>
+          <label class="check"><input type="checkbox" bind:checked={net.verify_tls} data-testid="net-verify" /> Verificar certificados (desligue só para servidor de desenvolvimento)</label>
+          <span class="label">Cookies</span>
+          <label class="check"><input type="checkbox" bind:checked={net.cookies} data-testid="net-cookies" /> Guardar os cookies que os servidores mandam e devolver nas próximas</label>
+        </div>
+        <div class="actions"><button class="btn primary" disabled={!netDirty} onclick={saveNet} data-testid="net-save">Salvar rede</button></div>
+      </section>
+
+      <section class="card" data-testid="settings-cookies">
+        <div class="card-head">
+          <h3>Cookies</h3>
+          <span class="muted small">{cookies.length} guardado(s), só na memória: somem ao fechar o workspace</span>
+          <span class="spacer"></span>
+          {#if cookies.length}<button class="btn ghost" onclick={() => delCookie(null)} data-testid="cookies-clear"><Icon name="trash" size={14} />Apagar todos</button>{/if}
+        </div>
+        {#if cookies.length}
+          <table class="tbl cookies" data-sensitive>
+            <thead><tr><th>Domínio</th><th>Nome</th><th>Valor</th><th>Expira</th><th></th></tr></thead>
+            <tbody>
+              {#each cookies as c (c.domain + c.path + c.name)}
+                <tr>
+                  <td class="mono">{c.host_only ? "" : "."}{c.domain}{c.path !== "/" ? c.path : ""}</td>
+                  <td class="mono">{c.name}{#if c.secure}<span class="tag">secure</span>{/if}{#if c.http_only}<span class="tag">httponly</span>{/if}</td>
+                  <td class="mono val" title={c.value}>{c.value}</td>
+                  <td class="muted">{expires(c)}</td>
+                  <td><button class="icon" title="Apagar" aria-label="Apagar cookie {c.name}" onclick={() => delCookie(c)}><Icon name="x" size={14} /></button></td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        {:else}
+          <p class="muted small">Nenhum cookie. Quando um servidor mandar Set-Cookie, ele aparece aqui e volta sozinho nas próximas requisições.</p>
+        {/if}
+      </section>
+    {/if}
 
     <section class="card">
       <h3>Importar do Postman</h3>
@@ -209,6 +303,60 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
+  }
+
+  .prefs .field {
+    max-width: 460px;
+  }
+
+  .num {
+    width: 120px;
+  }
+
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+  }
+
+  .actions {
+    margin-top: 12px;
+  }
+
+  .card-head {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    margin-bottom: 8px;
+  }
+
+  .card-head h3 {
+    margin: 0;
+  }
+
+  .small {
+    font-size: 12px;
+  }
+
+  .cookies td {
+    font-size: 12.5px;
+  }
+
+  .cookies .val {
+    max-width: 260px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .tag {
+    margin-left: 6px;
+    padding: 0 5px;
+    border-radius: 4px;
+    font-size: 10.5px;
+    color: var(--muted);
+    background: var(--surface-3);
   }
 
   .icon-btn {

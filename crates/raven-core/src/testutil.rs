@@ -16,7 +16,8 @@ pub fn tempdir(tag: &str) -> PathBuf {
 
 /// Servidor HTTP de teste. Responde JSON com o que recebeu:
 /// `{"method", "path", "headers": {minúsculo: valor}, "body"}`.
-/// `/status/NNN` responde com esse status. `/token` faz papel de servidor OAuth 2:
+/// `/status/NNN` responde com esse status; `/set-cookie/a=1` manda o cookie;
+/// `/redirect` redireciona (302) para `/eco`. `/token` faz papel de servidor OAuth 2:
 /// devolve um `access_token` novo a cada chamada e o corpo que recebeu.
 pub async fn echo_server() -> String {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -75,8 +76,17 @@ pub async fn echo_server() -> String {
                     serde_json::json!({"method": method, "path": path, "headers": headers, "body": body})
                 }
                 .to_string();
+                // /set-cookie/a=1 manda Set-Cookie; /redirect manda para /eco.
+                let mut extra = String::new();
+                let mut status = status;
+                if let Some(c) = path.strip_prefix("/set-cookie/") {
+                    extra = format!("Set-Cookie: {c}; Path=/\r\n");
+                } else if path == "/redirect" {
+                    status = 302;
+                    extra = "Location: /eco\r\n".into();
+                }
                 let res = format!(
-                    "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{out}",
+                    "HTTP/1.1 {status} X\r\n{extra}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{out}",
                     out.len()
                 );
                 let _ = sock.write_all(res.as_bytes()).await;

@@ -105,6 +105,7 @@
         add("Ambiente", `env-${e}`, `Ambiente: ${e}`, () => store.setEnvironment(e), "globe", undefined, store.activeEnv !== e);
     }
 
+    add("Workspace", "cookies", "Ver cookies e rede", () => (store.view = "settings"), "globe", undefined, ws);
     add("Workspace", "run-all", "Rodar todos os testes", () => store.runTarget(""), "play", undefined, ws);
     add("Workspace", "import", "Importar do Postman", () => (store.view = "settings"), "import", undefined, ws);
     add("Workspace", "switch-ws", "Trocar de workspace", () => api.closeWorkspace(), "switch", undefined, ws);

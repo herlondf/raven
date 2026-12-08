@@ -91,7 +91,16 @@ fn request_schema() -> Value {
                 "description": "JavaScript. API: req, res, env, vars, expect, test, console, pm.*",
                 "properties": { "pre": { "type": "string" }, "post": { "type": "string" } }
             },
-            "auth": auth_schema()
+            "auth": auth_schema(),
+            "options": {
+                "type": "object",
+                "description": "Rede só desta requisição (ausente = padrão do workspace).",
+                "properties": {
+                    "timeout_ms": { "type": "integer" },
+                    "follow_redirects": { "type": "boolean" },
+                    "verify_tls": { "type": "boolean", "description": "false aceita certificado inválido" }
+                }
+            }
         }
     })
 }
@@ -148,6 +157,20 @@ pub fn list() -> Vec<Value> {
             "Altera campos de uma requisição salva e abre na tela. Só os campos enviados mudam; headers é substituído inteiro.",
             json!({ "path": path, "changes": request_schema() }),
             &["path", "changes"],
+        ),
+        tool(
+            "cookies",
+            "Cookies",
+            "Lista os cookies guardados no workspace (os servidores mandam em Set-Cookie; voltam sozinhos nas próximas requisições). Valores aparecem.",
+            json!({}),
+            &[],
+        ),
+        tool(
+            "delete_cookies",
+            "Apagar cookies",
+            "Apaga cookies: de um domínio (e opcionalmente um nome), ou todos se não passar domínio.",
+            json!({ "domain": s("ex.: api.exemplo.com"), "name": s("Nome do cookie") }),
+            &[],
         ),
         tool(
             "import_curl",
@@ -430,6 +453,13 @@ pub async fn call(session: &Arc<Session>, name: &str, args: Value) -> R {
                 }
                 req.scripts = (!sc.is_empty()).then_some(sc);
             }
+            if let Some(v) = changes.get("options") {
+                req.options = if v.is_null() {
+                    Default::default()
+                } else {
+                    serde_json::from_value(v.clone())?
+                };
+            }
             if let Some(v) = changes.get("auth") {
                 req.auth = if v.is_null() {
                     None
@@ -440,6 +470,11 @@ pub async fn call(session: &Arc<Session>, name: &str, args: Value) -> R {
             s.save_request(path, &req)?;
             s.open_request(path)?;
             Ok(json!({ "path": path, "request": req }))
+        }
+        "cookies" => Ok(json!({ "cookies": s.cookies() })),
+        "delete_cookies" => {
+            let n = s.delete_cookies(str_arg(&args, "domain"), str_arg(&args, "name"));
+            Ok(json!({ "deleted": n }))
         }
         "import_curl" => {
             let mut req = raven_core::curl::parse(need(&args, "curl")?)?;

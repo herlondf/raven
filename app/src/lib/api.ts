@@ -42,6 +42,10 @@ export const api = {
 
   sendRequest: (path: string | null, request: T.Request, ticket?: string) =>
     invoke<T.SendOutcome>("send_request", { path, request, ticket }),
+  cookies: () => invoke<T.Cookie[]>("cookies"),
+  deleteCookies: (domain: string | null, name: string | null) => invoke<number>("delete_cookies", { domain, name }),
+  networkConfig: () => invoke<T.NetworkConfig>("network_config"),
+  setNetworkConfig: (network: T.NetworkConfig) => invoke<void>("set_network_config", { network }),
   parseCurl: (curl: string) => invoke<T.Request>("parse_curl", { curl }),
   generateCode: (path: string | null, request: T.Request, lang: string) =>
     invoke<string>("generate_code", { path, request, lang }),

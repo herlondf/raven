@@ -341,6 +341,35 @@ async fn send_request(
     r
 }
 
+#[tauri::command]
+fn cookies(state: State<'_, AppState>) -> Vec<raven_core::cookies::Cookie> {
+    state.session.cookies()
+}
+
+#[tauri::command]
+fn delete_cookies(
+    state: State<'_, AppState>,
+    domain: Option<String>,
+    name: Option<String>,
+) -> usize {
+    state
+        .session
+        .delete_cookies(domain.as_deref(), name.as_deref())
+}
+
+#[tauri::command]
+fn network_config(state: State<'_, AppState>) -> CmdResult<raven_core::workspace::NetworkConfig> {
+    Ok(state.session.workspace().map_err(err)?.config.network)
+}
+
+#[tauri::command]
+fn set_network_config(
+    state: State<'_, AppState>,
+    network: raven_core::workspace::NetworkConfig,
+) -> CmdResult<()> {
+    state.session.set_network(network).map_err(err)
+}
+
 /// Comando curl para requisição (não salva).
 #[tauri::command]
 fn parse_curl(curl: String) -> CmdResult<Request> {
@@ -652,6 +681,10 @@ pub fn run() {
             save_file,
             inherited_auth,
             parse_curl,
+            cookies,
+            delete_cookies,
+            network_config,
+            set_network_config,
             generate_code,
             clear_oauth_tokens,
             variables,

@@ -2,6 +2,7 @@
 
 pub mod auth;
 pub mod codegen;
+pub mod cookies;
 pub mod curl;
 mod error;
 pub mod file;
@@ -22,7 +23,9 @@ pub mod workspace;
 mod testutil;
 
 pub use error::Error;
-pub use model::{ApiKeyIn, Auth, Body, Example, OAuthGrant, Part, Request, Scripts};
+pub use model::{
+    ApiKeyIn, Auth, Body, Example, OAuthGrant, Part, Request, RequestOptions, Scripts,
+};
 pub use session::{Event, RunReport, SendOutcome, Session, VarInfo, WorkspaceInfo};
 pub use vars::{DYNAMIC as DYNAMIC_VARS, resolve_vars};
 pub use workspace::{EnvVar, Environment, FolderConfig, Node, Workspace, WorkspaceConfig};

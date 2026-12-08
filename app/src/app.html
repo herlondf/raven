@@ -14,7 +14,10 @@
         if (t === "system") t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
         document.documentElement.dataset.theme = t;
         document.documentElement.dataset.density = s.density || "comfortable";
-        if (s.zoom) document.documentElement.style.zoom = s.zoom;
+        if (s.zoom) {
+          document.documentElement.style.zoom = s.zoom;
+          document.documentElement.style.setProperty("--zoom", s.zoom);
+        }
       } catch (e) {
         document.documentElement.dataset.theme = "dark";
       }

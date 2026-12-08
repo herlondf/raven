@@ -33,6 +33,62 @@ pub struct WorkspaceConfig {
     pub mock: Option<crate::mock::MockConfig>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub webhook: Option<crate::webhook::WebhookConfig>,
+    #[serde(default, skip_serializing_if = "NetworkConfig::is_default")]
+    pub network: NetworkConfig,
+}
+
+/// Rede do workspace: proxy, TLS e timeout padrão.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NetworkConfig {
+    /// `http://host:porta` ou `socks5://host:porta`. Vazio = sem proxy
+    /// (as variáveis HTTP_PROXY/HTTPS_PROXY do sistema continuam valendo).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub proxy: String,
+    /// `false` aceita certificado inválido ou autoassinado (só para desenvolvimento).
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub verify_tls: bool,
+    /// Certificado de CA extra (PEM), para servidores com CA própria.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub ca_cert: String,
+    #[serde(
+        default = "default_timeout",
+        skip_serializing_if = "is_default_timeout"
+    )]
+    pub timeout_ms: u64,
+    /// Guarda os cookies que os servidores mandam e devolve nas próximas.
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub cookies: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+fn is_true(b: &bool) -> bool {
+    *b
+}
+fn default_timeout() -> u64 {
+    60_000
+}
+fn is_default_timeout(t: &u64) -> bool {
+    *t == default_timeout()
+}
+
+impl Default for NetworkConfig {
+    fn default() -> Self {
+        Self {
+            proxy: String::new(),
+            verify_tls: true,
+            ca_cert: String::new(),
+            timeout_ms: default_timeout(),
+            cookies: true,
+        }
+    }
+}
+
+impl NetworkConfig {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// `_folder.yaml`: o que a pasta passa para as requisições dentro dela.

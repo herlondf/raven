@@ -40,6 +40,31 @@ export type Auth =
 
 export type AuthType = Auth["type"];
 
+export interface RequestOptions {
+  timeout_ms?: number | null;
+  follow_redirects?: boolean | null;
+  verify_tls?: boolean | null;
+}
+
+export interface NetworkConfig {
+  proxy: string;
+  verify_tls: boolean;
+  ca_cert: string;
+  timeout_ms: number;
+  cookies: boolean;
+}
+
+export interface Cookie {
+  name: string;
+  value: string;
+  domain: string;
+  host_only: boolean;
+  path: string;
+  expires?: number;
+  secure: boolean;
+  http_only: boolean;
+}
+
 export interface Request {
   name: string;
   method: string;
@@ -49,6 +74,7 @@ export interface Request {
   scripts?: Scripts;
   /** Ausente: herda da pasta. */
   auth?: Auth;
+  options?: RequestOptions;
   examples?: Example[];
 }
 
@@ -254,6 +280,7 @@ export type RavenEvent =
   | { type: "workspace_opened"; info: WorkspaceInfo }
   | { type: "workspace_closed" }
   | { type: "tree_changed" }
+  | { type: "cookies_changed" }
   | { type: "environments_changed"; name: string | null }
   | { type: "active_environment"; name: string | null }
   | { type: "open_request"; path: string }

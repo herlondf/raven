@@ -6,7 +6,7 @@ shot 01-boas-vindas
 rpc '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"e2e","version":"1"}}}' > "$LAST"
 check 'r["result"]["protocolVersion"] == "2025-06-18"' "handshake MCP"
 rpc '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' > "$LAST"
-check 'len(r["result"]["tools"]) >= 35' "lista de ferramentas"
+check 'len(r["result"]["tools"]) >= 37' "lista de ferramentas"
 
 rm -rf /tmp/e2e-demo && mkdir -p /tmp/e2e-demo
 tool create_workspace '{"path":"/tmp/e2e-demo","name":"Loja Demo"}'
