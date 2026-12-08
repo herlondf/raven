@@ -273,6 +273,8 @@ class Store {
   palette = $state<"commands" | "requests" | null>(null);
   /** Aba cujo código está sendo mostrado (diálogo "Gerar código"). */
   codeFor = $state<string | null>(null);
+  /** Aba cujo "Comparar respostas" está aberto. */
+  compareFor = $state<string | null>(null);
   /** Filtro da árvore. */
   treeFilter = $state("");
   /** Caminhos de abas fechadas, para Ctrl+Shift+T. */

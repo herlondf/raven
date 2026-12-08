@@ -1377,6 +1377,69 @@ impl Session {
         }
     }
 
+    /// Compara duas respostas do histórico.
+    pub fn compare_history(
+        &self,
+        a: i64,
+        b: i64,
+        sort_keys: bool,
+    ) -> Result<crate::diff::Comparison, Error> {
+        type Loaded = (String, Option<crate::http::Response>, Option<String>);
+        let load = |id: i64| -> Result<Loaded, Error> {
+            let v = self.history_item(id)?;
+            let res = v
+                .get("response")
+                .filter(|r| !r.is_null())
+                .map(|r| serde_json::from_value(r.clone()))
+                .transpose()
+                .map_err(|e| Error::Other(format!("histórico {id}: {e}")))?;
+            let label = match v.get("environment").and_then(|e| e.as_str()) {
+                Some(e) => format!("#{id} ({e})"),
+                None => format!("#{id}"),
+            };
+            let err = v.get("error").and_then(|e| e.as_str()).map(String::from);
+            Ok((label, res, err))
+        };
+        let (la, ra, ea) = load(a)?;
+        let (lb, rb, eb) = load(b)?;
+        Ok(crate::diff::compare(
+            (&la, ra.as_ref(), ea.as_deref()),
+            (&lb, rb.as_ref(), eb.as_deref()),
+            sort_keys,
+        ))
+    }
+
+    /// Manda a mesma requisição em dois ambientes e compara. As duas vão
+    /// para o histórico.
+    pub async fn compare_environments(
+        &self,
+        path: Option<&str>,
+        req: Request,
+        env_a: &str,
+        env_b: &str,
+        sort_keys: bool,
+    ) -> Result<crate::diff::Comparison, Error> {
+        let envs = self.workspace()?.list_environments()?;
+        for e in [env_a, env_b] {
+            if !envs.iter().any(|x| x == e) {
+                return Err(Error::NotFound(format!("ambiente {e}")));
+            }
+        }
+        let a = self
+            .execute(path, req.clone(), Some(env_a.into()), &HashMap::new())
+            .await;
+        self.record_history(&a);
+        let b = self
+            .execute(path, req, Some(env_b.into()), &HashMap::new())
+            .await;
+        self.record_history(&b);
+        Ok(crate::diff::compare(
+            (env_a, a.response.as_ref(), a.error.as_deref()),
+            (env_b, b.response.as_ref(), b.error.as_deref()),
+            sort_keys,
+        ))
+    }
+
     pub fn history_item(&self, id: i64) -> Result<serde_json::Value, Error> {
         match self.history.lock().unwrap().as_ref() {
             Some(h) => h.get(id),
@@ -1787,6 +1850,49 @@ mod tests {
         assert_eq!(ins[0].data, "Bearer abc");
         assert_eq!(ins[1].data, "dois");
         assert!(s.stream_send(&info.id, "x").is_err(), "SSE não manda");
+    }
+
+    #[tokio::test]
+    async fn compara_ambientes_e_historico() {
+        let (s, _) = session_with_ws();
+        s.enable_history(&crate::testutil::tempdir("cmp").join("h.db"))
+            .unwrap();
+        let base = echo_server().await;
+        s.save_environment(&env(
+            "dev",
+            &[("base_url", &base, false), ("v", "1", false)],
+        ))
+        .unwrap();
+        s.save_environment(&env(
+            "prod",
+            &[("base_url", &base, false), ("v", "2", false)],
+        ))
+        .unwrap();
+        let req = Request {
+            url: "{{base_url}}/versao/{{v}}".into(),
+            ..Default::default()
+        };
+        let c = s
+            .compare_environments(None, req, "dev", "prod", true)
+            .await
+            .unwrap();
+        assert!(!c.same);
+        assert_eq!((c.a.label.as_str(), c.b.label.as_str()), ("dev", "prod"));
+        assert!(
+            c.body
+                .iter()
+                .any(|l| l.op == crate::diff::Op::Add && l.text.contains("/versao/2"))
+        );
+        let h = s.history(10).unwrap();
+        assert_eq!(h.len(), 2);
+        let again = s.compare_history(h[1].id, h[0].id, true).unwrap();
+        assert_eq!((again.added, again.removed), (c.added, c.removed));
+        assert!(again.a.label.contains("dev"));
+        assert!(
+            s.compare_environments(None, Request::default(), "dev", "nada", true)
+                .await
+                .is_err()
+        );
     }
 
     #[tokio::test]

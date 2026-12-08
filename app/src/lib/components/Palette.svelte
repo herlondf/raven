@@ -65,6 +65,7 @@
     add("Requisição", "duplicate", "Duplicar a requisição atual", () => t?.path && store.duplicateItem(t.path), "duplicate", undefined, !!t?.path);
     add("Requisição", "rename", "Renomear a requisição atual", () => t?.path && store.renameItem(t.path, t.name), "pencil", undefined, !!t?.path);
     add("Requisição", "run-current", "Rodar testes da requisição atual", () => t?.path && store.runTarget(t.path), "play", undefined, !!t?.path);
+    add("Requisição", "compare", "Comparar respostas (histórico ou ambientes)", () => t && (store.compareFor = t.id), "switch", undefined, !!t);
     add("Requisição", "code", "Gerar código (curl, fetch, Python, Go, Rust)", () => t && (store.codeFor = t.id), "code", "Ctrl+Shift+C", !!t);
     add("Requisição", "focus-url", "Ir para a URL", () => focusUrl(), "link", "Ctrl+L", !!t);
     add("Requisição", "cancel", "Cancelar o envio", () => t && store.cancel(t), "stop", undefined, !!t?.sending);

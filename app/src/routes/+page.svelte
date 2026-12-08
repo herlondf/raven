@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import Icon from "$lib/components/Icon.svelte";
   import CodeDialog from "$lib/components/CodeDialog.svelte";
+  import CompareDialog from "$lib/components/CompareDialog.svelte";
   import Modal from "$lib/components/Modal.svelte";
   import ContextMenu from "$lib/components/ContextMenu.svelte";
   import Palette from "$lib/components/Palette.svelte";
@@ -220,6 +221,7 @@
 <Modal />
 <Palette />
 <CodeDialog />
+<CompareDialog />
 <ContextMenu />
 <Toasts />
 

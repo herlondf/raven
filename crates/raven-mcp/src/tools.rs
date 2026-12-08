@@ -168,6 +168,18 @@ pub fn list() -> Vec<Value> {
             &["path", "changes"],
         ),
         tool(
+            "compare_responses",
+            "Comparar respostas",
+            "Compara duas respostas: a mesma requisição em dois ambientes (environments: [a, b], manda as duas) ou dois itens do histórico (history_ids: [a, b]). Devolve status, tempos, headers diferentes e o diff do corpo (estilo diff -u). JSON é comparado sem ligar para a ordem das chaves.",
+            json!({
+                "path": path,
+                "request": request_schema(),
+                "environments": { "type": "array", "items": { "type": "string" }, "description": "Dois ambientes" },
+                "history_ids": { "type": "array", "items": { "type": "integer" }, "description": "Dois ids do histórico (ver history)" }
+            }),
+            &[],
+        ),
+        tool(
             "stream_open",
             "Abrir WebSocket/SSE",
             "Abre uma conexão que fica aberta: WebSocket (método WS ou URL ws://, wss://) ou Server-Sent Events (método SSE). Usa headers, auth e variáveis como uma requisição. Devolve o id (o caminho da requisição, ou avulsa:N). A tela mostra a linha do tempo.",
@@ -559,6 +571,42 @@ pub async fn call(session: &Arc<Session>, name: &str, args: Value) -> R {
             let path = s.create_request(str_arg(&args, "folder").unwrap_or(""), &req)?;
             s.open_request(&path)?;
             Ok(json!({ "path": path, "request": req }))
+        }
+        "compare_responses" => {
+            let c = if let Some(ids) = args.get("history_ids").and_then(Value::as_array) {
+                let id = |i: usize| ids.get(i).and_then(Value::as_i64);
+                let (Some(a), Some(b)) = (id(0), id(1)) else {
+                    return Err(CallError::Failed("history_ids precisa de dois ids".into()));
+                };
+                s.compare_history(a, b, true)?
+            } else if let Some(envs) = args.get("environments").and_then(Value::as_array) {
+                let env = |i: usize| envs.get(i).and_then(Value::as_str);
+                let (Some(a), Some(b)) = (env(0), env(1)) else {
+                    return Err(CallError::Failed(
+                        "environments precisa de dois nomes".into(),
+                    ));
+                };
+                let path = str_arg(&args, "path");
+                let req = match (path, args.get("request")) {
+                    (Some(p), _) => s.read_request(p)?,
+                    (None, Some(r)) => parse_request(r)?,
+                    _ => return Err(CallError::Failed("informe path ou request".into())),
+                };
+                s.compare_environments(path, req, a, b, true).await?
+            } else {
+                return Err(CallError::Failed(
+                    "passe environments ou history_ids".into(),
+                ));
+            };
+            Ok(json!({
+                "same": c.same,
+                "a": c.a,
+                "b": c.b,
+                "headers": c.headers,
+                "added": c.added,
+                "removed": c.removed,
+                "diff": raven_core::diff::unified(&c, 300),
+            }))
         }
         "stream_open" => {
             let path = str_arg(&args, "path");

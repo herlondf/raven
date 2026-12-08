@@ -69,6 +69,7 @@
       { label: "Renomear", icon: "pencil", disabled: !p, run: () => p && store.renameItem(p, tab.name) },
       { label: "Rodar testes", icon: "play", disabled: !p, run: () => p && store.runTarget(p) },
       { label: "Gerar código…", icon: "code", shortcut: "Ctrl+Shift+C", run: () => (store.codeFor = tab.id) },
+      { label: "Comparar respostas…", icon: "switch", run: () => (store.compareFor = tab.id) },
       { label: "Copiar como curl", icon: "copy", run: copyCurl },
       { label: "Copiar caminho", icon: "copy", disabled: !p, run: () => p && navigator.clipboard.writeText(p) },
       {

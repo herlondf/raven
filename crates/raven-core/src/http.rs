@@ -5,11 +5,11 @@ use std::time::Instant;
 
 use reqwest::Method;
 use reqwest::header::{CONTENT_TYPE, HeaderName, HeaderValue};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{Body, Error, Part, Request, resolve_vars};
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Response {
     pub status: u16,
     pub status_text: String,
@@ -21,11 +21,11 @@ pub struct Response {
     pub elapsed_ms: u64,
     /// Corpo em base64 quando não é texto (imagem, PDF, zip...), para a tela
     /// mostrar a prévia e salvar o arquivo como veio.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body_base64: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Header {
     pub name: String,
     pub value: String,

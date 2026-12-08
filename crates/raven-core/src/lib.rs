@@ -6,6 +6,7 @@ pub mod codegen;
 pub mod cookies;
 pub mod curl;
 pub mod data;
+pub mod diff;
 mod error;
 pub mod file;
 pub mod graphql;

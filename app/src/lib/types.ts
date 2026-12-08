@@ -247,6 +247,31 @@ export interface MonitorState {
   results: MonitorResult[];
 }
 
+export interface DiffLine {
+  op: "same" | "add" | "del";
+  a?: number;
+  b?: number;
+  text: string;
+}
+
+export interface CompareSide {
+  label: string;
+  status: number | null;
+  elapsed_ms: number | null;
+  size: number | null;
+  error: string | null;
+}
+
+export interface Comparison {
+  a: CompareSide;
+  b: CompareSide;
+  headers: { name: string; a: string | null; b: string | null }[];
+  body: DiffLine[];
+  added: number;
+  removed: number;
+  same: boolean;
+}
+
 export interface HistoryEntry {
   id: number;
   ts: number;

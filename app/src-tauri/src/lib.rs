@@ -394,6 +394,34 @@ fn parse_curl(curl: String) -> CmdResult<Request> {
     raven_core::curl::parse(&curl).map_err(err)
 }
 
+// ---------- comparar respostas ----------
+
+#[tauri::command]
+fn compare_history(
+    state: State<'_, AppState>,
+    a: i64,
+    b: i64,
+    sort_keys: bool,
+) -> CmdResult<raven_core::diff::Comparison> {
+    state.session.compare_history(a, b, sort_keys).map_err(err)
+}
+
+#[tauri::command]
+async fn compare_environments(
+    state: State<'_, AppState>,
+    path: Option<String>,
+    request: Request,
+    env_a: String,
+    env_b: String,
+    sort_keys: bool,
+) -> CmdResult<raven_core::diff::Comparison> {
+    state
+        .session
+        .compare_environments(path.as_deref(), request, &env_a, &env_b, sort_keys)
+        .await
+        .map_err(err)
+}
+
 // ---------- WebSocket e SSE ----------
 
 #[tauri::command]
@@ -797,6 +825,8 @@ pub fn run() {
             run_collection,
             load_run_data,
             graphql_schema,
+            compare_history,
+            compare_environments,
             stream_open,
             stream_send,
             stream_close,

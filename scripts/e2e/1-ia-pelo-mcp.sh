@@ -6,7 +6,7 @@ shot 01-boas-vindas
 rpc '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"e2e","version":"1"}}}' > "$LAST"
 check 'r["result"]["protocolVersion"] == "2025-06-18"' "handshake MCP"
 rpc '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' > "$LAST"
-check 'len(r["result"]["tools"]) >= 44' "lista de ferramentas"
+check 'len(r["result"]["tools"]) >= 45' "lista de ferramentas"
 
 rm -rf /tmp/e2e-demo && mkdir -p /tmp/e2e-demo
 tool create_workspace '{"path":"/tmp/e2e-demo","name":"Loja Demo"}'
@@ -78,6 +78,12 @@ sleep 1.2
 tool stream_messages "{\"id\":\"$SSE_ID\"}"
 check 'any(m.get("event") == "preco" for m in r["messages"])' "SSE recebe eventos nomeados"
 tool stream_close "{\"id\":\"$SSE_ID\"}"
+
+tool history '{"limit":2}'
+IDS=$(python3 -c "import json;h=json.load(open('$LAST'))['history'];print(h[1]['id'], h[0]['id'])")
+set -- $IDS
+tool compare_responses "{\"history_ids\":[$1,$2]}"
+check '"diff" in r and r["a"]["label"].startswith("#")' "compara duas respostas do histórico"
 
 tool import_file "{\"file\":\"$PWD/scripts/e2e/fixtures/loja.openapi.yaml\"}"
 check 'r["report"]["kind"] == "openapi" and r["report"]["requests"] == 4 and r["report"]["folders"] == 2' "OpenAPI importado (4 operações em 2 pastas)"
