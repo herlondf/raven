@@ -12,6 +12,7 @@
   import { ui, type ThemeChoice } from "$lib/ui.svelte";
   import type { SettingsSection } from "$lib/settings-window.svelte";
   import { getVersion } from "@tauri-apps/api/app";
+  import { updater } from "$lib/update.svelte";
 
   let { section }: { section: SettingsSection } = $props();
 
@@ -383,6 +384,9 @@
       <div>
         <h3>Raven{#if version}<span class="ver mono">{version}</span>{/if}</h3>
         <p class="hint">{t("Cliente de API. Sem conta, sem nuvem, sem propaganda. Suas collections são arquivos.")}</p>
+        <div class="actions">
+          <button class="btn" onclick={() => updater.check(true)} disabled={updater.checking} data-testid="about-check-update">{t("Procurar atualizações")}</button>
+        </div>
       </div>
     </section>
   {:else}

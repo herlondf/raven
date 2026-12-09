@@ -2,6 +2,17 @@
 
 export type PartValue = string | { file: string };
 
+/** Resultado da procura por atualização (app/src-tauri/src/update.rs). */
+export interface UpdateCheck {
+  current: string;
+  latest: string;
+  available: boolean;
+  /** Página da release. */
+  url: string;
+  /** Como esta cópia se atualiza: instalador do Windows, AppImage ou pela página. */
+  install: "windows" | "appimage" | "manual";
+}
+
 export interface Body {
   json?: string;
   text?: string;

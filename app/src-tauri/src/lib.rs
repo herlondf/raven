@@ -4,6 +4,7 @@
 mod accent;
 mod cloud;
 mod settings;
+mod update;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -1212,6 +1213,11 @@ pub fn run() {
             history,
             history_item,
             clear_history,
+            update::check_update,
+            update::install_update,
+            update::cancel_update,
+            update::restart_after_update,
+            update::open_release_page,
         ])
         .run(tauri::generate_context!())
         .expect("falha ao iniciar o Raven");

@@ -20,6 +20,8 @@
   import Sidebar from "$lib/components/Sidebar.svelte";
   import TabBar from "$lib/components/TabBar.svelte";
   import Toasts from "$lib/components/Toasts.svelte";
+  import UpdatePrompt from "$lib/components/UpdatePrompt.svelte";
+  import { updater } from "$lib/update.svelte";
   import Toolbar from "$lib/components/Toolbar.svelte";
   import EnvironmentsView from "$lib/views/EnvironmentsView.svelte";
   import FolderView from "$lib/views/FolderView.svelte";
@@ -54,6 +56,14 @@
     setupChecked = true;
     if (setup.start(store.recent.length > 0, store.setupDisabled) === "new-feature")
       store.toast("info", t("Novo: um assistente de configuração (conta Google, IA, MCP). Abra pela paleta: Ctrl+K → “Configurar o Raven”."));
+  });
+
+  // Versão nova: procura uma vez quando o app fica pronto (o aviso não bloqueia).
+  let updateChecked = false;
+  $effect(() => {
+    if (!store.ready || updateChecked) return;
+    updateChecked = true;
+    void updater.check(false);
   });
 
   // Os Ajustes são uma janela, não uma tela: quem pede `store.view = "settings"` (paleta,
@@ -229,6 +239,8 @@
         return settingsWin.show("about");
       case "site":
         return void api.openSite();
+      case "check-update":
+        return void updater.check(true);
     }
     run(id);
   }
@@ -358,6 +370,7 @@
 <CompareDialog />
 <GitDialog />
 <ContextMenu />
+<UpdatePrompt />
 <Toasts />
 
 <style>

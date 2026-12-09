@@ -26,6 +26,9 @@ tauri-plugin-notification = "2"
 tokio = { version = "1", features = ["sync", "macros"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Atualização pelo app (update.rs): já usados por raven-sync.
+reqwest = { version = "0.13", features = ["blocking"] }
+sha2 = "0.11"
 
 
 
