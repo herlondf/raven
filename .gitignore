@@ -8,4 +8,5 @@ AGENTS.md
 .claude/
 app/build/
 dist/
+dist-windows/
 assets/raven-svgrepo-com.svg

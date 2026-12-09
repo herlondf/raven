@@ -126,6 +126,13 @@ export const api = {
   history: (limit = 200) => invoke<T.HistoryEntry[]>("history", { limit }),
   historyItem: (id: number) => invoke<T.SendOutcome>("history_item", { id }),
   clearHistory: () => invoke<void>("clear_history"),
+
+  // Atualização pelo app (src-tauri/src/update.rs).
+  checkUpdate: (auto: boolean) => invoke<T.UpdateCheck | null>("check_update", { auto }),
+  installUpdate: () => invoke<"quit" | "restart">("install_update"),
+  cancelUpdate: () => invoke<void>("cancel_update"),
+  restartAfterUpdate: () => invoke<void>("restart_after_update"),
+  openReleasePage: (url: string) => invoke<void>("open_release_page", { url }),
 };
 
 export async function pickFolder(title: string): Promise<string | null> {

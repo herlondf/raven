@@ -115,12 +115,18 @@ A CI (`.github/workflows/ci.yml`) roda num runner self-hosted em container (labe
 instância `gha-runner-raven` de `~/containers`. Cada push no `main`:
 
 1. Verifica: `scripts/ci-check.sh` roda fmt, clippy, testes e svelte-check.
-2. Empacota: `scripts/package.sh` gera `.deb`, `.rpm`, AppImage, o instalador do Windows
-   (`-setup.exe`, NSIS) e a `raven-cli` dos dois sistemas, com `SHA256SUMS`.
-3. Publica a release `vX.Y.Z` se a versão ainda não tiver tag.
+2. Empacota: `scripts/package.sh` gera `.deb`, `.rpm`, AppImage, a `raven-cli` dos dois sistemas e
+   o `raven.exe`.
+3. Monta o instalador do Windows (`raven-windows-x86_64-setup.exe`, Inno Setup, como o do Spider) num
+   runner `windows-latest` do GitHub, a partir de `packaging/windows/raven.iss`.
+4. Junta tudo com `SHA256SUMS` e publica a release `vX.Y.Z` se a versão ainda não tiver tag.
 
-Tudo é gerado no Linux, na imagem `ci/Containerfile` (Ubuntu 22.04). O instalador do Windows sai por
-compilação cruzada (`cargo-xwin`), recurso que o Tauri ainda chama de experimental.
+Os binários saem do Linux, na imagem `ci/Containerfile` (Ubuntu 22.04); o do Windows por compilação
+cruzada (`cargo-xwin`), recurso que o Tauri ainda chama de experimental.
+
+O app procura versão nova na partida e em Ajuda › Procurar atualizações (`app/src-tauri/src/update.rs`).
+No Windows instalado pelo instalador ele baixa e roda o `-setup.exe` em modo silencioso; no AppImage troca
+o arquivo e reinicia; no `.deb`/`.rpm` abre a página da release. Tudo é conferido com o `SHA256SUMS`.
 
 Para publicar uma versão nova:
 
@@ -228,8 +234,7 @@ Prioridade das variáveis: workspace < pasta < ambiente < `vars.set` dos scripts
 - O binário release do app tem 16,6 MB no Linux, acima dos ~10 MB estimados na proposta, porque traz
   QuickJS, SQLite e os servidores embutidos. Os instaladores têm ~7 MB (`.deb`, `.rpm`) e 4,4 MB
   (Windows). O AppImage tem 81 MB porque leva o WebKitGTK junto.
-- O instalador do Windows não é assinado (o SmartScreen avisa), não tem `.msi` (o WiX só roda no
-  Windows) e não foi testado num Windows de verdade. O pacote Linux foi testado: o binário do `.deb` abre
+- O instalador do Windows não é assinado (o SmartScreen avisa), não tem `.msi` e não foi testado num Windows de verdade. O pacote Linux foi testado: o binário do `.deb` abre
   e envia requisições.
 - Não há build para macOS (precisa de um Mac).
 - Playwright via CDP só funciona no Windows (WebView2). No Linux e no macOS o Tauri usa WebKit.

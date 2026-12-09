@@ -2,7 +2,9 @@ name: CI
 
 # Roda no runner self-hosted (label "raven"), que está em container na máquina do
 # Herlon (~/containers/gha-runner, instância gha-runner-raven). O build acontece na
-# imagem ci/Containerfile, pelo podman do host.
+# imagem ci/Containerfile, pelo podman do host. Só o instalador do Windows sai de um
+# runner do GitHub (windows-latest): o Inno Setup (packaging/windows/raven.iss) empacota
+# o raven.exe compilado aqui, como no Spider.
 #
 # Todo push no main que passa nas verificações vira release quando a versão de
 # app/src-tauri/tauri.conf.json ainda não tem tag. Para publicar, suba a versão:
@@ -23,7 +25,9 @@ jobs:
     runs-on: [self-hosted, raven]
     timeout-minutes: 60
     permissions:
-      contents: write
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     env:
       # Cliente OAuth do Google para o login e a sincronização (docs/google-sync.md).
       RAVEN_GOOGLE_CLIENT_ID: ${{ secrets.RAVEN_GOOGLE_CLIENT_ID }}
@@ -37,8 +41,10 @@ jobs:
         localhost/raven-ci
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
+
+      - name: Versão
+        id: version
+        run: echo "version=$(scripts/version.sh)" >> "$GITHUB_OUTPUT"
 
       - name: Imagem de build
         run: docker build -t localhost/raven-ci ci/
@@ -46,8 +52,78 @@ jobs:
       - name: Formatação, lints e testes
         run: $RUN scripts/ci-check.sh
 
-      - name: Instaladores (Linux e Windows)
+      - name: Pacotes do Linux, raven-cli e raven.exe
         run: $RUN scripts/package.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: raven-linux-e-cli
+          path: dist/*
+          if-no-files-found: error
+
+      # raven.exe e raven-cli.exe, para o job do instalador do Windows.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: raven-windows-bin
+          path: dist-windows/*
+          if-no-files-found: error
+
+  windows:
+    name: Instalador do Windows
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: raven-windows-bin
+          path: target/release
+
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc /Q "/DAppVersion=${{ needs.build.outputs.version }}" packaging\windows\raven.iss
+          if ($LASTEXITCODE) { throw 'iscc falhou' }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: raven-windows-setup
+          path: dist/raven-windows-x86_64-setup.exe
+          if-no-files-found: error
+
+  release:
+    name: Juntar e publicar
+    needs: [build, windows]
+    runs-on: [self-hosted, raven]
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: raven-linux-e-cli
+          path: dist
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: raven-windows-setup
+          path: dist
+
+      - name: SHA256SUMS
+        run: |
+          rm -f dist/SHA256SUMS
+          (cd dist && sha256sum -- * > SHA256SUMS)
+          cat dist/SHA256SUMS
 
       - uses: actions/upload-artifact@v4
         with:
@@ -58,7 +134,7 @@ jobs:
       - name: Versão já publicada?
         id: version
         run: |
-          v=$(scripts/version.sh)
+          v=${{ needs.build.outputs.version }}
           echo "version=$v" >> "$GITHUB_OUTPUT"
           if git rev-parse -q --verify "refs/tags/v$v" >/dev/null; then
             echo "::notice::v$v já foi publicada. Suba a versão (scripts/bump-version.sh) para gerar outra."
@@ -74,8 +150,8 @@ jobs:
           {
             echo "## Instalar"
             echo
-            echo "- **Windows**: \`Raven_${{ steps.version.outputs.version }}_x64-setup.exe\`. O instalador não é assinado: o SmartScreen pede \"Mais informações → Executar assim mesmo\"."
-            echo "- **Linux**: \`.deb\` (Debian, Ubuntu 22.04+), \`.rpm\` (Fedora) ou o \`.AppImage\` (qualquer distro)."
+            echo "- **Windows**: \`raven-windows-x86_64-setup.exe\` (instala por usuário, sem pedir administrador; o Raven se atualiza sozinho depois). O instalador não é assinado: o SmartScreen pede \"Mais informações → Executar assim mesmo\"."
+            echo "- **Linux**: \`.deb\` (Debian, Ubuntu 22.04+), \`.rpm\` (Fedora) ou o \`.AppImage\` (qualquer distro; também se atualiza pelo app)."
             echo "- **CLI** (\`raven-cli\`, para CI): \`.tar.gz\` (Linux) ou \`.zip\` (Windows)."
             echo
             echo "Confira os arquivos com \`SHA256SUMS\`."

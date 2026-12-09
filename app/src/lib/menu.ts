@@ -73,6 +73,7 @@ export function buildMenu(hasWorkspace: boolean, hasTab: boolean, menuBar: boole
         item("setup", "Configurar o Raven…"),
         item("shortcuts", "Atalhos de teclado"),
         item("site", "Site do Raven"),
+        item("check-update", "Procurar atualizações…"),
         SEP,
         item("about", "Sobre o Raven"),
       ],

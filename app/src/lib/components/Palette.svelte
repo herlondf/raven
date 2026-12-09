@@ -1,6 +1,7 @@
 <script lang="ts">
   // Paleta: Ctrl+K ou Ctrl+Shift+P (comandos e requisições) e Ctrl+P (só requisições).
   import { setup } from "$lib/setup.svelte";
+  import { updater } from "$lib/update.svelte";
   import { assistant } from "$lib/assistant.svelte";
   import Icon from "./Icon.svelte";
   import Highlight from "./Highlight.svelte";
@@ -159,6 +160,7 @@
     add("Aparência", "setup", "Configurar o Raven (assistente de primeira execução)", () => setup.show(0), "wand");
     add("Aparência", "menu-bar", ui.menuBar ? "Ocultar a barra de menus" : "Mostrar a barra de menus", () => (ui.menuBar = !ui.menuBar), "list");
     add("Aparência", "accent", ui.accent === "system" ? "Usar o carmim do Raven" : "Usar a cor de destaque do sistema", () => (ui.accent = ui.accent === "system" ? "raven" : "system"), "sun");
+    add("Ajuda", "check-update", "Procurar atualizações", () => updater.check(true), "refresh");
     add("Aparência", "quit", "Sair do Raven", () => api.quit(), "sign-out", shortcut("quit"));
     add("Aparência", "account", "Conta Google e sincronização", () => {
       store.view = "settings";
