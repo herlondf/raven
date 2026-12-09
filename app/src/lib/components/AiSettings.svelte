@@ -65,6 +65,8 @@
     s.provider = p;
     models = [];
     tested = null;
+    // Escolher um provedor que já está pronto é escolher usar a IA.
+    if (configured(s, p)) s.enabled = true;
     save();
   }
 
@@ -79,6 +81,11 @@
       // Sem modelo escolhido: o primeiro da lista (no Gemini, um "flash" se houver).
       if (field && !s[field] && r.models.length) {
         s[field] = (s.provider === "gemini" ? r.models.find((m) => m.includes("flash")) : undefined) ?? r.models[0];
+        save();
+      }
+      // Testou e funcionou: liga a IA (o assistente e o "configurado" do wizard dependem disso).
+      if (!s.enabled) {
+        s.enabled = true;
         save();
       }
       tested = { ok: true, text: r.models.length ? t("Funcionou: {n} modelos · {destino}", { n: r.models.length, destino: r.destination }) : t("Funcionou · {destino}", { destino: r.destination }) };
@@ -146,7 +153,7 @@
       {/if}
 
       {#if s.provider === "cli"}
-        <label class="label" for="ai-cmd">{t("Comando")}</label>
+        <label class="label top" for="ai-cmd">{t("Comando")}</label>
         <div>
           <input id="ai-cmd" class="field mono" bind:value={s.cli_command} oninput={save} spellcheck="false" data-testid="ai-cli" />
           <div class="examples">
@@ -326,5 +333,9 @@
   .muted {
     color: var(--muted);
     font-size: 12.5px;
+  }
+  .label.top {
+    align-self: start;
+    padding-top: 4px;
   }
 </style>
