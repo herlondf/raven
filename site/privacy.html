@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Raven — Privacy Policy</title>
+<link rel="icon" href="assets/raven.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+  <nav class="top">
+    <a class="brand" href="./"><img src="assets/raven.svg" alt="">Raven</a>
+    <span class="spacer"></span>
+    <a class="link" href="#pt-br">Português</a>
+  </nav>
+</div>
+<main class="policy">
+  <h1>Raven — Privacy Policy</h1>
+  <p class="updated">Last updated: December 8, 2026</p>
+  <p>Raven is a desktop API client that runs on your computer. It has no servers of its own, collects no telemetry and shows no ads. The source code is at <a href="https://github.com/herlondf/raven">github.com/herlondf/raven</a>.</p>
+
+  <h2>Data on your computer</h2>
+  <p>Workspaces (collections, environments and scripts) are ordinary files in folders you choose. Settings, history, cookies and environment secrets are stored in Raven's folder on your computer. Requests are sent directly from your computer to the servers you point them at.</p>
+
+  <h2>Signing in with Google (optional)</h2>
+  <p>If you choose to sign in with Google, Raven asks for your name, e-mail address and profile picture (to show which account is signed in) and for access to its own application data folder in your Google Drive (<code>drive.appdata</code>). Raven uses that hidden folder only to store its settings — appearance, language, AI settings, the list of workspaces and, if you allow it, environment secrets — so that they follow you to your other computers. It cannot see, read or change any other file in your Drive. Collections are not uploaded; they stay in your folders and in git.</p>
+  <p>API keys and secret variables are encrypted on your computer with a sync password that only you know (Argon2id and XChaCha20-Poly1305) before they are uploaded; Google and the author of Raven cannot read them. You can turn secret sync off. The data goes directly from your computer to Google; it does not pass through any other server.</p>
+  <p>You can sign out at any time in Settings &gt; Account and sync, which revokes Raven's access, and you can delete the synced data from there. You can also remove Raven's access at <a href="https://myaccount.google.com/connections">myaccount.google.com/connections</a>.</p>
+  <p>Raven's use and transfer of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements. The data is not sold, not used for advertising and not shared with anyone.</p>
+
+  <h2>AI providers (optional)</h2>
+  <p>The AI assistant is off until you turn it on. When you use it, Raven sends your messages and the workspace context it needs directly from your computer to the provider you chose (Anthropic, OpenAI, Google Gemini, a local model or a command line tool). Secret values and authorization headers are masked before anything is sent, and the assistant asks for your OK before changing anything. Those providers handle the data under their own privacy policies.</p>
+
+  <h2>Control over MCP (optional)</h2>
+  <p>If you turn on the MCP server, it listens only on your computer (127.0.0.1) and requires a token, so that AI tools you run yourself can work in Raven.</p>
+
+  <h2>Contact</h2>
+  <p>Questions or requests: open an issue at <a href="https://github.com/herlondf/raven/issues">github.com/herlondf/raven/issues</a>.</p>
+
+  <hr id="pt-br">
+
+  <h1 lang="pt-BR">Raven — Política de Privacidade</h1>
+  <div lang="pt-BR">
+  <p class="updated">Atualizada em 8 de dezembro de 2026</p>
+  <p>O Raven é um cliente de API para desktop que roda no seu computador. Não tem servidores próprios, não coleta telemetria e não mostra propaganda. O código está em <a href="https://github.com/herlondf/raven">github.com/herlondf/raven</a>.</p>
+
+  <h2>Dados no seu computador</h2>
+  <p>Workspaces (collections, ambientes e scripts) são arquivos comuns nas pastas que você escolhe. Ajustes, histórico, cookies e segredos dos ambientes ficam na pasta do Raven no seu computador. As requisições saem direto do seu computador para os servidores que você indicar.</p>
+
+  <h2>Entrar com o Google (opcional)</h2>
+  <p>Se você entrar com o Google, o Raven pede seu nome, e-mail e foto (para mostrar qual conta está conectada) e acesso apenas à pasta de dados do próprio aplicativo no seu Google Drive (<code>drive.appdata</code>), onde guarda os ajustes — aparência, idioma, IA, lista de workspaces e, se você permitir, os segredos dos ambientes — para sincronizá-los entre seus computadores. Ele não vê, lê nem altera nenhum outro arquivo do seu Drive. As collections não são enviadas: ficam nas suas pastas e no git.</p>
+  <p>Chaves de API e variáveis secretas são cifradas no seu computador com uma senha de sincronização que só você conhece (Argon2id e XChaCha20-Poly1305) antes de serem enviadas; nem o Google nem o autor do Raven conseguem lê-las. Dá para desligar a sincronização dos segredos. Os dados vão direto do seu computador para o Google.</p>
+  <p>Você pode sair a qualquer momento em Ajustes &gt; Conta e sincronização, o que revoga o acesso do Raven, e apagar dali os dados sincronizados. Também dá para remover o acesso em <a href="https://myaccount.google.com/connections">myaccount.google.com/connections</a>.</p>
+  <p>O uso de dados recebidos das APIs do Google segue a <a href="https://developers.google.com/terms/api-services-user-data-policy">Política de Dados do Usuário dos Serviços de API do Google</a>, incluindo os requisitos de Uso Limitado. Os dados não são vendidos, não são usados para propaganda e não são compartilhados com ninguém.</p>
+
+  <h2>Provedores de IA (opcional)</h2>
+  <p>O assistente de IA fica desligado até você ligar. Quando usado, o Raven envia suas mensagens e o contexto do workspace necessário direto do seu computador para o provedor escolhido (Anthropic, OpenAI, Google Gemini, um modelo local ou uma ferramenta de linha de comando). Valores secretos e cabeçalhos de autorização são mascarados antes do envio, e o assistente pede o seu OK antes de mudar qualquer coisa. Esses provedores tratam os dados segundo as próprias políticas de privacidade.</p>
+
+  <h2>Controle por MCP (opcional)</h2>
+  <p>Se você ligar o servidor MCP, ele escuta só no seu computador (127.0.0.1) e exige um token, para que ferramentas de IA que você mesmo roda possam trabalhar no Raven.</p>
+
+  <h2>Contato</h2>
+  <p>Abra uma issue em <a href="https://github.com/herlondf/raven/issues">github.com/herlondf/raven/issues</a>.</p>
+  </div>
+</main>
+<footer><div class="wrap"><a href="./">Raven</a><span class="spacer"></span><a href="en/">English</a><a href="./">Português</a></div></footer>
+</body>
+</html>

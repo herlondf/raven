@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Raven — cliente de API para desktop</title>
+<meta name="description" content="Raven: cliente de API para desktop, sem conta obrigatória, sem nuvem própria e sem propaganda. Collections em YAML, prontas para o git, e um assistente de IA que pede antes de mudar.">
+<link rel="icon" href="assets/raven.svg" type="image/svg+xml">
+<link rel="alternate" hreflang="en" href="en/">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+  <nav class="top">
+    <a class="brand" href="./"><img src="assets/raven.svg" alt="">Raven</a>
+    <span class="spacer"></span>
+    <a class="link" href="#recursos">Recursos</a>
+    <a class="link" href="#instalar">Instalar</a>
+    <a class="link" href="privacy.html">Privacidade</a>
+    <a class="link" href="en/">English</a>
+  </nav>
+
+  <header class="hero">
+    <img class="logo" src="assets/raven.svg" alt="">
+    <h1>O cliente de API que fica no seu computador</h1>
+    <p class="tag">Sem conta obrigatória, sem nuvem própria e sem propaganda. Suas collections são arquivos YAML, prontas para o git, e um assistente de IA ajuda a criar, testar e documentar — pedindo o seu OK antes de mudar qualquer coisa.</p>
+    <div class="cta">
+      <a class="btn primary" href="#instalar">Instalar</a>
+      <a class="btn" href="#recursos">Ver recursos</a>
+    </div>
+    <p class="small">Linux e Windows · Rust e Tauri · gratuito</p>
+  </header>
+
+  <div class="shot"><img src="assets/shots/requisicao.png" alt="Raven enviando uma requisição e mostrando a resposta JSON" width="1280" height="720"></div>
+
+  <section class="features" id="recursos">
+    <h2>Tudo o que você usa no dia a dia</h2>
+    <p class="sub">O que o Postman e o Insomnia fazem, sem prender seus dados.</p>
+    <div class="grid">
+      <div class="card"><h3><span class="dot"></span>Collections em arquivos</h3><p>Cada requisição é um YAML legível. Versione no git, revise em pull request, nada fica preso numa conta.</p></div>
+      <div class="card"><h3><span class="dot"></span>Assistente de IA que pergunta antes</h3><p>Anthropic, OpenAI, Gemini, Ollama ou uma CLI como o Claude Code. Lê o workspace, propõe a mudança num cartão e espera o seu OK. Dá para desfazer.</p></div>
+      <div class="card"><h3><span class="dot"></span>Segredos protegidos</h3><p>Variáveis secretas ficam fora do git e saem mascaradas para a IA. A sincronização cifra tudo com uma senha que só você sabe.</p></div>
+      <div class="card"><h3><span class="dot"></span>Ambientes, scripts e testes</h3><p>Variáveis por ambiente, pasta e script, pré e pós-script em JavaScript com <code>test()</code> e <code>expect()</code>, como no Postman.</p></div>
+      <div class="card"><h3><span class="dot"></span>Runner, monitors e mock</h3><p>Rode pastas com dados de CSV ou JSON, gere relatórios HTML e JUnit, monitore endpoints e suba um mock a partir dos exemplos.</p></div>
+      <div class="card"><h3><span class="dot"></span>Importa de tudo</h3><p>Postman, OpenAPI e Swagger, Insomnia, Bruno e HAR. Exporta OpenAPI e gera código em curl, fetch, Python, Go e Rust.</p></div>
+      <div class="card"><h3><span class="dot"></span>GraphQL, WebSocket e SSE</h3><p>Editor de GraphQL com o schema, conexões WebSocket e Server-Sent Events com a linha do tempo das mensagens.</p></div>
+      <div class="card"><h3><span class="dot"></span>Ajustes em qualquer computador</h3><p>Entre com o Google, opcionalmente, e os ajustes vão para uma pasta oculta do seu próprio Drive. Não existe servidor do Raven.</p></div>
+      <div class="card"><h3><span class="dot"></span>Controle por MCP</h3><p>Deixe o Claude Code ou outra IA com MCP abrir, editar e disparar requisições no app aberto, só neste computador e com token.</p></div>
+    </div>
+  </section>
+
+  <section class="more">
+    <h2>Feito para trabalhar junto com você</h2>
+    <p class="sub">Tema escuro de verdade, paleta de comandos, atalhos e português ou inglês.</p>
+    <div class="pair">
+      <figure><img src="assets/shots/assistente.png" alt="Assistente de IA criando uma requisição depois do OK" loading="lazy" width="1280" height="720"><figcaption>O assistente cria a requisição depois do seu OK, com teste e um botão para desfazer.</figcaption></figure>
+      <figure><img src="assets/shots/monitors.png" alt="Monitor com uptime, mediana e p95" loading="lazy" width="1280" height="720"><figcaption>Monitors com uptime, mediana, p95 e o tempo de cada rodada.</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="install" id="instalar">
+    <h2 style="text-align:center;font-size:28px;margin:0 0 24px">Instalar</h2>
+    <table class="dl">
+      <tr><th>Linux</th><td><code>.AppImage</code>, <code>.deb</code> e <code>.rpm</code> na <a href="https://github.com/herlondf/raven/releases/latest">página de releases</a>.</td></tr>
+      <tr><th>Windows</th><td>Instalador <code>.exe</code> na <a href="https://github.com/herlondf/raven/releases/latest">página de releases</a>.</td></tr>
+      <tr><th>Linha de comando</th><td><code>raven-cli</code> roda collections no CI e gera relatórios JUnit e HTML.</td></tr>
+    </table>
+  </section>
+</div>
+
+<footer>
+  <div class="wrap">
+    <span>Raven</span>
+    <span class="spacer"></span>
+    <a href="privacy.html">Política de privacidade</a>
+    <a href="en/">English</a>
+  </div>
+</footer>
+</body>
+</html>
