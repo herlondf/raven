@@ -223,7 +223,16 @@ impl AppState {
 
 #[tauri::command]
 async fn app_state(state: State<'_, AppState>) -> CmdResult<AppSnapshot> {
-    let recent = state.settings.lock().unwrap().recent.clone();
+    // Pasta apagada ou que deixou de ser workspace sai da lista.
+    let recent: Vec<PathBuf> = state
+        .settings
+        .lock()
+        .unwrap()
+        .recent
+        .iter()
+        .filter(|p| p.join("raven.yaml").is_file())
+        .cloned()
+        .collect();
     Ok(AppSnapshot {
         workspace: state.session.info(),
         recent,
@@ -430,6 +439,72 @@ async fn create_workspace(
 ) -> CmdResult<WorkspaceInfo> {
     std::fs::create_dir_all(&path).map_err(err)?;
     state.session.create_workspace(&path, &name).map_err(err)
+}
+
+// ---------- pasta do Raven ----------
+
+#[derive(Serialize)]
+struct HomeInfo {
+    path: PathBuf,
+    default: bool,
+    workspaces: Vec<raven_core::home::HomeWorkspace>,
+}
+
+#[tauri::command]
+fn raven_home(state: State<'_, AppState>) -> HomeInfo {
+    let (path, default) = {
+        let s = state.settings.lock().unwrap();
+        (s.home(), s.home.is_none())
+    };
+    HomeInfo {
+        workspaces: raven_core::home::workspaces(&path),
+        path,
+        default,
+    }
+}
+
+/// Troca a pasta do Raven (`None` volta para ~/Raven).
+#[tauri::command]
+fn set_raven_home(state: State<'_, AppState>, path: Option<PathBuf>) -> HomeInfo {
+    state.settings.lock().unwrap().home = path;
+    state.save_settings();
+    raven_home(state)
+}
+
+/// Cria o workspace `name` dentro da pasta do Raven e abre.
+#[tauri::command]
+async fn new_workspace(state: State<'_, AppState>, name: String) -> CmdResult<WorkspaceInfo> {
+    let home = state.settings.lock().unwrap().home();
+    let ws = raven_core::home::create(&home, &name).map_err(err)?;
+    state.session.open_workspace(&ws.root).map_err(err)
+}
+
+#[tauri::command]
+fn is_postman_export(path: PathBuf) -> bool {
+    raven_core::import::is_postman_export(&path)
+}
+
+/// Exportação completa do Postman: um workspace por workspace do Postman, na pasta
+/// do Raven. Abre o maior.
+#[tauri::command]
+async fn import_postman_export(
+    state: State<'_, AppState>,
+    path: PathBuf,
+) -> CmdResult<Vec<raven_core::import::ImportedWorkspace>> {
+    let home = state.settings.lock().unwrap().home();
+    let out = tauri::async_runtime::spawn_blocking(move || {
+        raven_core::import::import_postman_export(&home, &path)
+    })
+    .await
+    .map_err(err)?
+    .map_err(err)?;
+    for w in out.iter().rev() {
+        state.remember_workspace(&w.path);
+    }
+    if let Some(first) = out.first() {
+        state.session.open_workspace(&first.path).map_err(err)?;
+    }
+    Ok(out)
 }
 
 #[tauri::command]
@@ -1131,6 +1206,11 @@ pub fn run() {
             set_menu,
             quit,
             open_site,
+            raven_home,
+            set_raven_home,
+            new_workspace,
+            is_postman_export,
+            import_postman_export,
             cloud::cloud_state,
             cloud::cloud_sign_in,
             cloud::cloud_cancel_sign_in,

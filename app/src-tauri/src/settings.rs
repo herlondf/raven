@@ -17,6 +17,8 @@ pub struct Settings {
     pub mcp_port: u16,
     /// Provedor de IA do assistente (as chaves ficam aqui; o arquivo é só do usuário).
     pub ai: raven_ai::settings::AiSettings,
+    /// Pasta do Raven, onde os workspaces moram. Vazio: ~/Raven.
+    pub home: Option<PathBuf>,
 }
 
 impl Default for Settings {
@@ -27,11 +29,19 @@ impl Default for Settings {
             mcp_enabled: false,
             mcp_port: DEFAULT_MCP_PORT,
             ai: Default::default(),
+            home: None,
         }
     }
 }
 
 impl Settings {
+    pub fn home(&self) -> PathBuf {
+        self.home
+            .clone()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(raven_core::home::default_home)
+    }
+
     pub fn load(path: &Path) -> Self {
         std::fs::read_to_string(path)
             .ok()

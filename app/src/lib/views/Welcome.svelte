@@ -9,15 +9,45 @@
   import { fuzzy } from "$lib/match";
   import { create, importAny, open, sample } from "$lib/workspace-actions";
   import { t } from "$lib/i18n.svelte";
+  import { settingsWin } from "$lib/settings-window.svelte";
+
+  import type { RavenHome } from "$lib/types";
 
   let query = $state("");
+  let home = $state<RavenHome | null>(null);
 
-  const recent = $derived(
-    store.recent
-      .map((path) => ({ path, m: query ? fuzzy(path, query) : { score: 0, hits: [] } }))
+  // Relê a pasta do Raven quando a lista de recentes muda (workspace criado, importado…).
+  $effect(() => {
+    void store.recent;
+    api.ravenHome().then((h) => (home = h)).catch(() => {});
+  });
+
+  /** Os recentes primeiro; depois os outros da pasta do Raven, em ordem alfabética. */
+  const all = $derived.by(() => {
+    const seen = new Set<string>();
+    const out: { path: string; name: string; recent: boolean }[] = [];
+    const names = new Map((home?.workspaces ?? []).map((w) => [w.path, w.name]));
+    for (const path of store.recent) {
+      if (seen.has(path)) continue;
+      seen.add(path);
+      out.push({ path, name: names.get(path) ?? baseName(path), recent: true });
+    }
+    for (const w of home?.workspaces ?? []) {
+      if (seen.has(w.path)) continue;
+      seen.add(w.path);
+      out.push({ ...w, recent: false });
+    }
+    return out;
+  });
+
+  const list = $derived(
+    all
+      .map((w) => ({ ...w, m: query ? fuzzy(w.name + " " + w.path, query) : { score: 0, hits: [] } }))
       .filter((r) => r.m)
-      .sort((a, b) => b.m!.score - a.m!.score),
+      .sort((a, b) => (query ? b.m!.score - a.m!.score : 0)),
   );
+
+  const inHome = (path: string) => !!home && parent(path) === parent(home.path + "/x");
 
   async function forget(path: string) {
     store.recent = await api.forgetWorkspace(path);
@@ -33,9 +63,9 @@
 
   // Textos em português aqui; traduzidos na hora de desenhar com t().
   const actions = [
-    { id: "open", icon: "folder-open", title: "Abrir workspace", desc: "Uma pasta com raven.yaml", run: open },
-    { id: "create", icon: "folder-plus", title: "Criar workspace", desc: "Collections em YAML, prontas para o git", run: create },
-    { id: "import", icon: "import", title: "Importar", desc: "Postman, OpenAPI, Insomnia, Bruno, HAR", run: importAny },
+    { id: "create", icon: "folder-plus", title: "Criar workspace", desc: "Só o nome: fica na pasta do Raven", run: create },
+    { id: "import", icon: "import", title: "Importar", desc: "Postman (até o zip da conta), OpenAPI, Insomnia, Bruno, HAR", run: importAny },
+    { id: "open", icon: "folder-open", title: "Abrir de outra pasta", desc: "Um workspace fora da pasta do Raven", run: open },
     { id: "scratch", icon: "lightning", title: "Requisição avulsa", desc: "Teste rápido, sem salvar nada", run: () => store.newScratch() },
   ];
 </script>
@@ -60,28 +90,37 @@
 
   <section class="recent">
     <div class="r-head">
-      <h2>{t("Recentes")}</h2>
-      {#if store.recent.length}
+      <h2>{t("Workspaces")}</h2>
+      {#if all.length}
         <label class="search">
           <Icon name="search" size={14} />
           <input bind:value={query} placeholder={t("Filtrar workspaces")} spellcheck="false" data-testid="recent-search" />
         </label>
-        <span class="spacer"></span>
+      {/if}
+      <span class="spacer"></span>
+      {#if home}
+        <button class="btn ghost home" title={t("Trocar nos Ajustes › Geral")} onclick={() => settingsWin.show("general")} data-testid="raven-home">
+          <Icon name="folder" size={14} /><span data-sensitive>{parent(home.path + "/x")}</span>
+        </button>
+      {/if}
+      {#if all.length}
         <button class="btn ghost" onclick={sample}><Icon name="sparkle" size={14} />{t("Criar workspace de exemplo")}</button>
       {/if}
     </div>
-    {#if store.recent.length}
+    {#if all.length}
       <ul data-testid="recent-list">
-        {#each recent as { path } (path)}
+        {#each list as w (w.path)}
           <li>
-            <button class="ws" onclick={() => store.openWorkspace(path)} data-testid="recent-{baseName(path)}">
-              <span class="avatar">{initials(baseName(path))}</span>
+            <button class="ws" onclick={() => store.openWorkspace(w.path)} data-testid="recent-{baseName(w.path)}">
+              <span class="avatar">{initials(w.name)}</span>
               <span class="ws-text">
-                <strong><Highlight text={baseName(path)} {query} /></strong>
-                <span class="ws-path" data-sensitive>{parent(path)}</span>
+                <strong><Highlight text={w.name} {query} /></strong>
+                <span class="ws-path" data-sensitive>{inHome(w.path) ? t("Pasta do Raven") : parent(w.path)}</span>
               </span>
             </button>
-            <button class="icon forget" title={t("Tirar da lista (não apaga a pasta)")} aria-label={t("Tirar da lista")} onclick={() => forget(path)}><Icon name="x" size={14} /></button>
+            {#if w.recent && !inHome(w.path)}
+              <button class="icon forget" title={t("Tirar da lista (não apaga a pasta)")} aria-label={t("Tirar da lista")} onclick={() => forget(w.path)}><Icon name="x" size={14} /></button>
+            {/if}
           </li>
         {:else}
           <li class="none">{t("Nenhum workspace com “{busca}”.", { busca: query })}</li>
@@ -91,7 +130,7 @@
       <div class="empty-recent">
         <span class="e-icon"><Icon name="folder-open" size={26} /></span>
         <strong>{t("Nenhum workspace ainda")}</strong>
-        <p>{t("Abra uma pasta com raven.yaml, crie um workspace novo ou comece pelo exemplo.")}</p>
+        <p>{t("Crie um workspace, importe do Postman ou comece pelo exemplo. Eles ficam na pasta do Raven.")}</p>
         <button class="btn" onclick={sample} data-testid="welcome-sample"><Icon name="sparkle" size={15} />{t("Criar um workspace de exemplo")}</button>
       </div>
     {/if}
@@ -353,5 +392,11 @@
 
   .empty-recent p {
     margin: 0 0 8px;
+  }
+  .home span {
+    max-width: 260px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 </style>

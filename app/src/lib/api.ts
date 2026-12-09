@@ -10,6 +10,11 @@ export const api = {
   systemAccent: () => invoke<string | null>("system_accent"),
   setMenu: (menus: { label: string; items: { id?: string; label?: string; enabled?: boolean }[] }[], visible: boolean, dark: boolean) =>
     invoke<void>("set_menu", { menus, visible, dark }),
+  ravenHome: () => invoke<T.RavenHome>("raven_home"),
+  setRavenHome: (path: string | null) => invoke<T.RavenHome>("set_raven_home", { path }),
+  newWorkspace: (name: string) => invoke<T.WorkspaceInfo>("new_workspace", { name }),
+  isPostmanExport: (path: string) => invoke<boolean>("is_postman_export", { path }),
+  importPostmanExport: (path: string) => invoke<T.ImportedWorkspace[]>("import_postman_export", { path }),
   quit: () => invoke<void>("quit"),
   openSite: () => invoke<void>("open_site"),
   setMcp: (enabled: boolean, port: number, newToken = false) =>

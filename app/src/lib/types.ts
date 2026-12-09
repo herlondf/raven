@@ -513,3 +513,17 @@ export interface CloudState {
   /** Partes que não sincronizam. */
   off: CloudSection[];
 }
+
+/** Pasta do Raven: onde os workspaces moram por padrão (~/Raven). */
+export interface RavenHome {
+  path: string;
+  default: boolean;
+  workspaces: { path: string; name: string }[];
+}
+
+/** Workspace criado a partir da exportação completa do Postman. */
+export interface ImportedWorkspace {
+  path: string;
+  name: string;
+  report: ImportReport;
+}

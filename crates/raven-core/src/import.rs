@@ -240,6 +240,149 @@ fn import_dump(
     Ok(rep)
 }
 
+/// Um workspace do Raven criado a partir da exportação do Postman.
+#[derive(Debug, serde::Serialize)]
+pub struct ImportedWorkspace {
+    pub path: std::path::PathBuf,
+    pub name: String,
+    pub report: ImportReport,
+}
+
+/// É a exportação completa do Postman (zip, ou a pasta dele)?
+pub fn is_postman_export(path: &Path) -> bool {
+    let files = if path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
+    {
+        zip_files(path).unwrap_or_default()
+    } else if path.is_dir() && !path.join("bruno.json").exists() {
+        dir_files(path).unwrap_or_default()
+    } else {
+        return false;
+    };
+    files.iter().any(|(_, t)| is_postman(t))
+}
+
+/// Exportação completa do Postman → um workspace do Raven para cada workspace do
+/// Postman que tem alguma coisa, dentro de `home`. O que o `workspaces.json` não
+/// diz de onde é vai para o workspace com mais collections.
+pub fn import_postman_export(home: &Path, path: &Path) -> Result<Vec<ImportedWorkspace>, Error> {
+    let mut files = if path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
+    {
+        zip_files(path)?
+    } else {
+        dir_files(path)?
+    };
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    let parse = |t: &str| serde_json::from_str::<Value>(t.trim_start_matches('\u{feff}')).ok();
+    let index: Vec<Value> = files
+        .iter()
+        .find(|(p, _)| p.rsplit(['/', '\\']).next() == Some("workspaces.json"))
+        .and_then(|(_, t)| parse(t))
+        .and_then(|v| v.as_array().cloned())
+        .unwrap_or_default();
+
+    // Cada arquivo do Postman: id da collection ou nome do ambiente.
+    let postman: Vec<(usize, Option<String>, Option<String>)> = files
+        .iter()
+        .enumerate()
+        .filter(|(_, (_, t))| is_postman(t))
+        .filter_map(|(i, (_, t))| {
+            let v = parse(t)?;
+            let col = v
+                .pointer("/info/_postman_id")
+                .and_then(Value::as_str)
+                .map(String::from);
+            let env = v
+                .get("values")
+                .and_then(|_| v.get("name"))
+                .and_then(Value::as_str)
+                .map(String::from);
+            Some((i, col, env))
+        })
+        .collect();
+    if postman.is_empty() {
+        return Err(Error::Other(
+            "não achei collection nem ambiente do Postman aí dentro".into(),
+        ));
+    }
+
+    let ids = |w: &Value, key: &str, field: &str| -> Vec<String> {
+        w.get(key)
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(|x| x.get(field)?.as_str().map(String::from))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let mut groups: Vec<(String, Vec<usize>)> = Vec::new();
+    let mut used = std::collections::HashSet::new();
+    for w in &index {
+        let name = w
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or("Postman")
+            .to_string();
+        let cols = ids(w, "collections", "id");
+        let envs = ids(w, "environments", "name");
+        let mine: Vec<usize> = postman
+            .iter()
+            .filter(|(i, c, e)| {
+                !used.contains(i)
+                    && (c.as_ref().is_some_and(|c| cols.contains(c))
+                        || e.as_ref().is_some_and(|e| envs.contains(e)))
+            })
+            .map(|(i, _, _)| *i)
+            .collect();
+        used.extend(mine.iter().copied());
+        if !mine.is_empty() {
+            groups.push((name, mine));
+        }
+    }
+    let rest: Vec<usize> = postman
+        .iter()
+        .map(|(i, _, _)| *i)
+        .filter(|i| !used.contains(i))
+        .collect();
+    if !rest.is_empty() {
+        let count_cols = |g: &(String, Vec<usize>)| {
+            g.1.iter()
+                .filter(|i| postman.iter().any(|(j, c, _)| j == *i && c.is_some()))
+                .count()
+        };
+        match groups.iter_mut().rev().max_by_key(|g| count_cols(g)) {
+            Some(g) => g.1.extend(rest),
+            None => groups.push(("Postman".into(), rest)),
+        }
+    }
+    // O mais cheio primeiro: é o que abre depois da importação. Pacotes (pm.require) vão junto dele.
+    groups.sort_by_key(|g| std::cmp::Reverse(g.1.len()));
+    let packages: Vec<usize> = (0..files.len())
+        .filter(|i| files[*i].0.contains("packages/") && !postman.iter().any(|(j, _, _)| j == i))
+        .collect();
+
+    std::fs::create_dir_all(home).map_err(|e| Error::io(home, e))?;
+    let mut out = Vec::new();
+    for (n, (name, idx)) in groups.into_iter().enumerate() {
+        let ws = crate::home::create(home, &name)?;
+        let mut mine: Vec<(String, String)> = idx.iter().map(|i| files[*i].clone()).collect();
+        if n == 0 {
+            mine.extend(packages.iter().map(|i| files[*i].clone()));
+        }
+        let report = import_dump(&ws, &name, mine, "")?;
+        out.push(ImportedWorkspace {
+            path: ws.root.clone(),
+            name,
+            report,
+        });
+    }
+    Ok(out)
+}
+
 /// Grava a árvore e os ambientes.
 pub fn write(ws: &Workspace, into: &str, imp: Imported) -> Result<ImportReport, Error> {
     let mut rep = ImportReport {
@@ -1005,5 +1148,58 @@ environments:
             rep.warnings
         );
         assert_eq!(ws.list_environments().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn exportacao_vira_um_workspace_por_workspace_do_postman() {
+        let dir = crate::testutil::tempdir("export");
+        let src = dir.join("2026-01-01");
+        std::fs::create_dir_all(src.join("collections")).unwrap();
+        std::fs::create_dir_all(src.join("environments")).unwrap();
+        let col = |id: &str, name: &str| {
+            json!({"info": {"_postman_id": id, "name": name},
+            "item": [{"name": "R", "request": {"method": "GET", "url": "http://x"}}]})
+        };
+        std::fs::write(
+            src.join("collections/a.json"),
+            col("c1", "Loja").to_string(),
+        )
+        .unwrap();
+        std::fs::write(
+            src.join("collections/b.json"),
+            col("c2", "Avulsa").to_string(),
+        )
+        .unwrap();
+        std::fs::write(
+            src.join("collections/c.json"),
+            col("c3", "Monde").to_string(),
+        )
+        .unwrap();
+        std::fs::write(
+            src.join("environments/dev.json"),
+            json!({"name": "DEV", "_postman_variable_scope": "environment", "values": []})
+                .to_string(),
+        )
+        .unwrap();
+        std::fs::write(
+            src.join("workspaces.json"),
+            json!([
+                {"name": "Totvs", "collections": [{"id": "c1"}], "environments": [{"name": "DEV"}]},
+                {"name": "Vazio"},
+                {"name": "Monde", "collections": [{"id": "c3"}]}
+            ])
+            .to_string(),
+        )
+        .unwrap();
+        let home = dir.join("Raven");
+        let out = import_postman_export(&home, &src).unwrap();
+        let resumo: Vec<_> = out
+            .iter()
+            .map(|w| (w.name.as_str(), w.report.collections, w.report.environments))
+            .collect();
+        // "Avulsa" não está em nenhum: vai para o Totvs, que é o maior.
+        assert_eq!(resumo, [("Totvs", 2, 1), ("Monde", 1, 0)]);
+        assert_eq!(out[0].path, home.join("Totvs"));
+        assert!(is_postman_export(&src));
     }
 }

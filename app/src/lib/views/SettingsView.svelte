@@ -7,7 +7,7 @@
   import { i18n, t, type LangChoice } from "$lib/i18n.svelte";
   import { store } from "$lib/store.svelte";
   import { pickAnyFile, api, pickFolder, pickImport } from "$lib/api";
-  import type { Cookie, NetworkConfig } from "$lib/types";
+  import type { Cookie, NetworkConfig, RavenHome } from "$lib/types";
   import Icon from "$lib/components/Icon.svelte";
   import { ui, type ThemeChoice } from "$lib/ui.svelte";
   import type { SettingsSection } from "$lib/settings-window.svelte";
@@ -121,6 +121,16 @@
     const dir = await pickFolder(t("Pasta da collection do Bruno (com bruno.json)"));
     if (dir) await store.importInto(dir);
   }
+
+  // Pasta do Raven (onde os workspaces moram).
+  let home = $state<RavenHome | null>(null);
+  $effect(() => {
+    if (section === "general") api.ravenHome().then((h) => (home = h)).catch(() => {});
+  });
+  async function changeHome() {
+    const dir = await pickFolder(t("Pasta do Raven (onde ficam os workspaces)"));
+    if (dir) home = await api.setRavenHome(dir);
+  }
 </script>
 
 <div class="settings" data-testid="settings-view">
@@ -128,6 +138,15 @@
     <section data-testid="settings-general">
       <h3>{t("Geral")}</h3>
       <div class="prefs">
+        <span class="label">{t("Pasta do Raven")}</span>
+        <div>
+          <div class="inline">
+            <code class="home-path" data-sensitive data-testid="raven-home-path">{home?.path ?? "…"}</code>
+            <button class="btn" onclick={changeHome}>{t("Trocar…")}</button>
+            {#if home && !home.default}<button class="btn ghost" onclick={async () => (home = await api.setRavenHome(null))}>{t("Voltar ao padrão")}</button>{/if}
+          </div>
+          <p class="hint">{t("Os workspaces novos e os importados ficam aqui, um por pasta. Trocar não move os que já existem.")}</p>
+        </div>
         <label class="label" for="set-lang">{t("Idioma")}</label>
         <select
           id="set-lang"
@@ -634,5 +653,11 @@
     border-radius: 4px;
     border: 1px solid var(--border-strong);
     flex: none;
+  }
+  .home-path {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 360px;
   }
 </style>

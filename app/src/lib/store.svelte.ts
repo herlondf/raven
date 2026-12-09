@@ -898,6 +898,8 @@ class Store {
 
   /** Importa um arquivo (ou pasta do Bruno) em `into` e avisa o que veio. */
   async importInto(file: string, into = ""): Promise<ImportReport | undefined> {
+    // Exportação completa do Postman: vira um workspace por workspace do Postman.
+    if (await api.isPostmanExport(file).catch(() => false)) return this.importPostmanExport(file);
     const r = await this.attempt(() => api.importFile(file, into));
     if (!r) return undefined;
     const fmt: Record<string, string> = {
@@ -923,6 +925,28 @@ class Store {
       );
     this.lastImport = r;
     return r;
+  }
+
+  /** Exportação do Postman (zip ou pasta): cria os workspaces na pasta do Raven e abre o maior. */
+  async importPostmanExport(file: string): Promise<ImportReport | undefined> {
+    const out = await this.attempt(() => api.importPostmanExport(file));
+    if (!out?.length) return undefined;
+    const avisos = out.reduce((n, w) => n + w.report.warnings.length, 0);
+    const nomes = out.map((w) => w.name).join(", ");
+    this.toast(
+      "ok",
+      (out.length === 1
+        ? t("Postman importado no workspace {nomes}", { nomes })
+        : t("Postman importado em {n} workspaces: {nomes}", { n: out.length, nomes })) +
+        (avisos ? " · " + t("{n} aviso(s) nos Ajustes", { n: avisos }) : ""),
+    );
+    this.lastImport = out[0].report;
+    return out[0].report;
+  }
+
+  /** Cria um workspace com esse nome na pasta do Raven e abre. */
+  async newWorkspace(name: string) {
+    await this.attempt(() => api.newWorkspace(name), t("Workspace criado"));
   }
 
   /** Grava o OpenAPI de uma pasta (pergunta onde). */
