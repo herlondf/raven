@@ -7,6 +7,11 @@ import { i18n, t } from "./i18n.svelte";
 
 export const api = {
   appState: () => invoke<T.AppSnapshot>("app_state"),
+  systemAccent: () => invoke<string | null>("system_accent"),
+  setMenu: (menus: { label: string; items: { id?: string; label?: string; enabled?: boolean }[] }[], visible: boolean, dark: boolean) =>
+    invoke<void>("set_menu", { menus, visible, dark }),
+  quit: () => invoke<void>("quit"),
+  openSite: () => invoke<void>("open_site"),
   setMcp: (enabled: boolean, port: number, newToken = false) =>
     invoke<T.McpInfo>("set_mcp", { enabled, port, newToken }),
   setRecording: (enabled: boolean) => invoke<void>("set_recording", { enabled }),

@@ -32,6 +32,10 @@
   import { store, isDirty, type View } from "$lib/store.svelte";
   import { ui } from "$lib/ui.svelte";
   import { actionFor, comboFromEvent, shortcut } from "$lib/keymap";
+  import { buildMenu } from "$lib/menu";
+  import { create as createWs, importAny, open as openWs } from "$lib/workspace-actions";
+  import { listen } from "@tauri-apps/api/event";
+  import { api } from "$lib/api";
   import { settingsWin } from "$lib/settings-window.svelte";
 
   // Sugestões do assistente acompanham a árvore, os ambientes e os monitors.
@@ -71,6 +75,7 @@
   });
 
   onMount(() => {
+    listen<string>("menu", (e) => menuAction(e.payload));
     ui.init();
     document.documentElement.lang = i18n.locale;
     store.init();
@@ -140,6 +145,9 @@
       case "settings":
         settingsWin.show();
         return true;
+      case "quit":
+        api.quit();
+        return true;
       case "send":
         if (!at) return false;
         store.send(at);
@@ -196,6 +204,47 @@
     }
     return false;
   }
+
+  /** Item da barra de menus: as ações da tabela de atalhos e as que só existem no menu. */
+  function menuAction(id: string) {
+    if (id === "quit") return void api.quit();
+    if (store.dialog || setup.open) return;
+    switch (id) {
+      case "open-workspace":
+        return void openWs();
+      case "create-workspace":
+        return void createWs();
+      case "import":
+        return void importAny();
+      case "close-workspace":
+        return void api.closeWorkspace();
+      case "toggle-menu":
+        ui.menuBar = !ui.menuBar;
+        return;
+      case "setup":
+        return setup.show(0);
+      case "shortcuts":
+        return settingsWin.show("shortcuts");
+      case "about":
+        return settingsWin.show("about");
+      case "site":
+        return void api.openSite();
+    }
+    run(id);
+  }
+
+  // Barra de menus nativa: refeita quando muda o idioma, o workspace ou a aba.
+  $effect(() => {
+    const spec = buildMenu(!!store.workspace, !!store.activeTab, ui.menuBar);
+    void i18n.lang;
+    api.setMenu(spec, ui.menuBar, ui.resolved !== "light").catch(() => {});
+  });
+
+  // Cor de destaque do sistema: lida uma vez quando escolhida.
+  $effect(() => {
+    if (ui.accent === "system" && ui.systemAccent === null)
+      api.systemAccent().then((c) => (ui.systemAccent = c ?? ""));
+  });
 
   // Atalhos: a tabela fica em $lib/keymap (o usuário pode trocar em Ajustes › Atalhos).
   function onKeydown(e: KeyboardEvent) {

@@ -20,6 +20,7 @@ export const KEYMAP: KeyAction[] = [
   { id: "quick-open", label: "Abrir requisição…", default: ["Mod+P"], global: true },
   { id: "assistant", label: "Abrir ou fechar o assistente", default: ["Mod+Shift+I"], global: true },
   { id: "settings", label: "Ajustes", default: ["Mod+,", "Mod+8"] },
+  { id: "quit", label: "Sair do Raven", default: ["Mod+Q"], global: true },
   { id: "send", label: "Enviar", default: ["Mod+Enter"] },
   { id: "save", label: "Salvar", default: ["Mod+S"] },
   { id: "new-tab", label: "Nova requisição avulsa", default: ["Mod+T", "Mod+N"] },

@@ -1,6 +1,7 @@
 //! Casca do app: expõe a Session do raven-core para a tela por commands,
 //! repassa os eventos da Session para a tela e cuida do servidor MCP.
 
+mod accent;
 mod cloud;
 mod settings;
 
@@ -17,12 +18,104 @@ use raven_core::{
     WorkspaceInfo,
 };
 use raven_mcp::McpServer;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use settings::Settings;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_notification::NotificationExt;
 
 type CmdResult<T> = Result<T, String>;
+
+/// Cor de destaque do sistema (`#rrggbb`), se houver.
+#[tauri::command]
+async fn system_accent() -> Option<String> {
+    tauri::async_runtime::spawn_blocking(accent::hex)
+        .await
+        .ok()
+        .flatten()
+}
+
+/// Um menu da barra de menus: título e itens (`id` vazio = separador).
+#[derive(Deserialize)]
+struct MenuSpec {
+    label: String,
+    items: Vec<MenuItemSpec>,
+}
+
+#[derive(Deserialize)]
+struct MenuItemSpec {
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    label: String,
+    #[serde(default = "yes")]
+    enabled: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// Monta a barra de menus nativa a partir da tela (no idioma dela). Clicar num item
+/// emite o evento "menu" com o id; os atalhos continuam com a tela, sem acelerador
+/// nativo, para valer a troca de teclas dos Ajustes.
+#[tauri::command]
+fn set_menu(
+    app: tauri::AppHandle,
+    menus: Vec<MenuSpec>,
+    visible: bool,
+    dark: bool,
+) -> Result<(), String> {
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+    let menu = Menu::new(&app).map_err(err)?;
+    for m in &menus {
+        let sub = Submenu::new(&app, &m.label, true).map_err(err)?;
+        for it in &m.items {
+            if it.id.is_empty() {
+                sub.append(&PredefinedMenuItem::separator(&app).map_err(err)?)
+                    .map_err(err)?;
+            } else {
+                let item = MenuItem::with_id(&app, &it.id, &it.label, it.enabled, None::<&str>)
+                    .map_err(err)?;
+                sub.append(&item).map_err(err)?;
+            }
+        }
+        menu.append(&sub).map_err(err)?;
+    }
+    // A janela (barra de título e menus nativos) acompanha o tema do Raven.
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.set_theme(Some(if dark {
+            tauri::Theme::Dark
+        } else {
+            tauri::Theme::Light
+        }));
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = visible;
+        app.set_menu(menu).map_err(err)?;
+    }
+    #[cfg(not(target_os = "macos"))]
+    if let Some(w) = app.get_webview_window("main") {
+        w.set_menu(menu).map_err(err)?;
+        if visible {
+            w.show_menu().map_err(err)?;
+        } else {
+            w.hide_menu().map_err(err)?;
+        }
+    }
+    Ok(())
+}
+
+/// Abre o site do Raven no navegador.
+#[tauri::command]
+fn open_site() {
+    cloud::open_browser("https://herlondf.github.io/raven/");
+}
+
+#[tauri::command]
+fn quit(app: tauri::AppHandle) {
+    app.exit(0);
+}
 
 fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
@@ -937,6 +1030,9 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
+        .on_menu_event(|app, e| {
+            let _ = app.emit("menu", e.id().0.clone());
+        })
         .setup(move |app| {
             let config_dir = app.path().app_config_dir()?;
             let data_dir = app.path().app_data_dir()?;
@@ -1031,6 +1127,10 @@ pub fn run() {
             assistant_cancel,
             assistant_reset,
             suggestions,
+            system_accent,
+            set_menu,
+            quit,
+            open_site,
             cloud::cloud_state,
             cloud::cloud_sign_in,
             cloud::cloud_cancel_sign_in,

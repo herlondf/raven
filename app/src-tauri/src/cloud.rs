@@ -89,7 +89,7 @@ fn client() -> Client {
     Client::resolve(id.as_deref(), secret.as_deref())
 }
 
-fn open_browser(url: &str) {
+pub fn open_browser(url: &str) {
     #[cfg(target_os = "windows")]
     let r = std::process::Command::new("rundll32")
         .args(["url.dll,FileProtocolHandler", url])

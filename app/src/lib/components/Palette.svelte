@@ -6,6 +6,7 @@
   import Highlight from "./Highlight.svelte";
   import { store, isDirty } from "$lib/store.svelte";
   import { ui } from "$lib/ui.svelte";
+  import { shortcut } from "$lib/keymap";
   import { api, pickFolder } from "$lib/api";
   import { allRequests, fuzzy } from "$lib/match";
   import { methodColor } from "$lib/format";
@@ -156,6 +157,9 @@
     const mcp = store.mcp;
     add("IA", "assistant", assistant.open ? "Fechar o assistente" : "Abrir o assistente", () => assistant.toggle(), "robot", "Ctrl+Shift+I");
     add("Aparência", "setup", "Configurar o Raven (assistente de primeira execução)", () => setup.show(0), "wand");
+    add("Aparência", "menu-bar", ui.menuBar ? "Ocultar a barra de menus" : "Mostrar a barra de menus", () => (ui.menuBar = !ui.menuBar), "list");
+    add("Aparência", "accent", ui.accent === "system" ? "Usar o carmim do Raven" : "Usar a cor de destaque do sistema", () => (ui.accent = ui.accent === "system" ? "raven" : "system"), "sun");
+    add("Aparência", "quit", "Sair do Raven", () => api.quit(), "sign-out", shortcut("quit"));
     add("Aparência", "account", "Conta Google e sincronização", () => {
       store.view = "settings";
       store.settingsFocus = "account";

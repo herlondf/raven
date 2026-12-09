@@ -173,6 +173,20 @@
       <h3>{t("Aparência")}</h3>
       <p class="hint">{t("Vale só nesta máquina.")}</p>
       <div class="prefs">
+        <span class="label">{t("Cor de destaque")}</span>
+        <div class="inline">
+          <label class="check">
+            <input type="checkbox" checked={ui.accent === "system"} onchange={(e) => (ui.accent = (e.currentTarget as HTMLInputElement).checked ? "system" : "raven")} data-testid="accent-system" />
+            {t("Usar a cor de destaque do sistema")}
+          </label>
+          <span class="swatch" style:background="var(--accent)" aria-hidden="true"></span>
+          {#if ui.accent === "system" && ui.systemAccent === ""}<span class="muted">{t("O sistema não informa uma cor; fica o carmim do Raven.")}</span>{/if}
+        </div>
+        <span class="label">{t("Barra de menus")}</span>
+        <label class="check">
+          <input type="checkbox" bind:checked={ui.menuBar} data-testid="menu-bar" />
+          {t("Mostrar a barra de menus (Arquivo, Exibir…)")}
+        </label>
         <span class="label">{t("Densidade")}</span>
         <div class="segmented" role="radiogroup" aria-label={t("Densidade")}>
           <button role="radio" aria-checked={ui.density === "comfortable"} onclick={() => (ui.density = "comfortable")}>{t("Confortável")}</button>
@@ -611,5 +625,12 @@
     font-size: 12.5px;
     font-weight: 400;
     color: var(--muted);
+  }
+  .swatch {
+    width: 18px;
+    height: 18px;
+    border-radius: 4px;
+    border: 1px solid var(--border-strong);
+    flex: none;
   }
 </style>
