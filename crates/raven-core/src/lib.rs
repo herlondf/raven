@@ -25,6 +25,7 @@ pub mod script;
 mod servers;
 pub mod session;
 pub mod stream;
+pub mod suggest;
 mod vars;
 pub mod webhook;
 pub mod workspace;

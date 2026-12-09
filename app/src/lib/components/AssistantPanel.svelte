@@ -3,10 +3,10 @@
   import { tick } from "svelte";
   import { assistant, type Item } from "$lib/assistant.svelte";
   import { store, toRequest } from "$lib/store.svelte";
-  import { t } from "$lib/i18n.svelte";
+  import { t, tn } from "$lib/i18n.svelte";
   import Icon from "./Icon.svelte";
   import Markdown from "./Markdown.svelte";
-  import type { AssistantAttach } from "$lib/types";
+  import type { AssistantAttach, Suggestion } from "$lib/types";
 
   let text = $state("");
   let input = $state<HTMLTextAreaElement | null>(null);
@@ -105,6 +105,35 @@
     window.addEventListener("pointerup", up);
   }
 
+  function suggestionText(s: Suggestion): string {
+    const nomes = s.names.join(", ");
+    switch (s.kind) {
+      case "no_tests":
+        return tn(s.count, "{n} requisição está sem testes: {nomes}.", "{n} requisições estão sem testes: {nomes}…", { nomes });
+      case "undefined_vars":
+        return tn(s.count, "Uma variável é usada mas não está definida em lugar nenhum: {nomes}.", "{n} variáveis são usadas mas não estão definidas em lugar nenhum: {nomes}.", { nomes });
+      case "monitor_failing":
+        return t("O monitor {nome} falhou na última rodada.", { nome: nomes });
+      case "no_docs":
+        return t("{n} requisições estão sem documentação.", { n: s.count });
+    }
+  }
+
+  function suggestionAction(s: Suggestion): [string, string] {
+    const paths = s.paths.slice(0, 20).join(", ");
+    const nomes = s.names.join(", ");
+    switch (s.kind) {
+      case "no_tests":
+        return [t("Escrever testes"), t("Escreva testes (no script post) para as requisições sem testes, uma de cada vez, lendo cada uma antes: {paths}", { paths })];
+      case "undefined_vars":
+        return [t("Resolver"), t("Estas variáveis são usadas mas não estão definidas: {nomes} (em {paths}). Diga onde faz sentido definir cada uma e proponha a mudança.", { nomes, paths })];
+      case "monitor_failing":
+        return [t("Investigar"), t("O monitor {nome} falhou na última rodada. Veja os resultados dele e o histórico e me diga a causa provável.", { nome: nomes })];
+      case "no_docs":
+        return [t("Documentar"), t("Escreva uma documentação curta em Markdown (campo docs) para estas requisições, lendo cada uma antes: {paths}", { paths })];
+    }
+  }
+
   function json(v: unknown) {
     return JSON.stringify(v, null, 2);
   }
@@ -154,6 +183,17 @@
       {#if s?.provider === "cli"}
         <p class="hint"><Icon name="info" size={13} />{t("Uma CLI só conversa: o assistente não consegue mexer no workspace por ela.")}</p>
       {/if}
+      {#each assistant.visibleSuggestions as sug (sug.key)}
+        {@const [action, prompt] = suggestionAction(sug)}
+        <div class="card suggestion" data-testid="assistant-suggestion">
+          <div class="card-head"><Icon name="lightbulb" size={14} /><span>{suggestionText(sug)}</span></div>
+          <div class="actions">
+            <button class="btn primary" onclick={() => { assistant.dismiss(sug.key, false); send(prompt); }} data-testid="suggestion-{sug.kind}">{action}</button>
+            <button class="btn ghost" onclick={() => assistant.dismiss(sug.key, false)}>{t("Agora não")}</button>
+            <button class="btn ghost" onclick={() => assistant.dismiss(sug.key, true)}>{t("Não perguntar de novo")}</button>
+          </div>
+        </div>
+      {/each}
       {#if assistant.items.length === 0}
         <div class="intro">
           <p>{t("Pergunte sobre suas APIs ou peça para criar, testar e documentar requisições. Antes de mudar qualquer coisa ele pede o seu OK, e dá para desfazer.")}</p>
@@ -411,6 +451,19 @@
     border-radius: var(--radius-large);
     background: var(--surface);
     padding: 10px 12px;
+  }
+
+  .card.suggestion {
+    border-left-color: var(--warn);
+  }
+
+  .card.suggestion .card-head {
+    align-items: flex-start;
+    line-height: 1.45;
+  }
+
+  .card.suggestion .actions {
+    flex-wrap: wrap;
   }
 
   .card.danger {

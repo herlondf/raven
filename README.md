@@ -2,7 +2,7 @@
 
 # Raven
 
-Cliente de API para desktop. Faz o que o Postman faz, sem propaganda, sem conta e sem nuvem.
+Cliente de API para desktop. Faz o que o Postman faz, sem propaganda, sem conta obrigatória e sem nuvem própria.
 Collections são arquivos YAML: dá para versionar no git e revisar em PR.
 
 Proposta completa: [PROPOSTA.md](./PROPOSTA.md).
@@ -36,6 +36,13 @@ Proposta completa: [PROPOSTA.md](./PROPOSTA.md).
   (Ollama, LM Studio) ou uma CLI (Claude Code, Codex, Gemini CLI). Lê o workspace sozinho e, para mudar
   algo, mostra um cartão "Fazer isto?" e espera o seu OK; cada mudança pode ser desfeita. Desligado até
   você ligar, e os segredos (variáveis secretas, Authorization, tokens) saem mascarados.
+- **Conta Google, opcional**: os ajustes (aparência, idioma, IA, lista de workspaces) e os segredos dos
+  ambientes, cifrados com uma senha sua, vão para uma pasta oculta do seu Drive e voltam em outro
+  computador. Sem servidor do Raven; collections continuam no git. Ver [docs/google-sync.md](docs/google-sync.md).
+- **Assistente de primeira execução**: idioma e tema, conta, IA, MCP e workspace, todos com "pular"; reabre
+  pela paleta ("Configurar o Raven").
+- **Sugestões** no painel do assistente: requisições sem testes, variáveis usadas e não definidas, monitor
+  falhando e pastas sem documentação, com "agora não" e "não perguntar de novo".
 - **Português e inglês**: segue o idioma do sistema ou o escolhido em Ajustes, e troca na hora.
 - **Importar e exportar**: Postman, OpenAPI 3 e Swagger 2 (com corpo e respostas de exemplo tirados
   do schema), Insomnia (v4 e v5), collections do Bruno e HAR do navegador. Exporta OpenAPI 3.

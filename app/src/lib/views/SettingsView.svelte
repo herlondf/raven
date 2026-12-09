@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AccountCard from "$lib/components/AccountCard.svelte";
   import AiSettings from "$lib/components/AiSettings.svelte";
   import { i18n, t } from "$lib/i18n.svelte";
   import { store } from "$lib/store.svelte";
@@ -119,6 +120,11 @@
 <div class="view" data-testid="settings-view">
   <header class="view-head"><h2>{t("Ajustes")}</h2></header>
   <div class="body">
+    <section class="card" id="settings-account" data-testid="settings-account">
+      <h3>{t("Conta e sincronização")}</h3>
+      <AccountCard />
+    </section>
+
     <section class="card" data-testid="settings-appearance">
       <h3>{t("Aparência")}</h3>
       <p class="hint">{t("Vale só nesta máquina.")}</p>

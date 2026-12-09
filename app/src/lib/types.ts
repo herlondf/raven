@@ -362,6 +362,7 @@ export interface McpInfo {
 
 export interface AppSnapshot {
   system_lang?: string | null;
+  setup_disabled?: boolean;
   workspace: WorkspaceInfo | null;
   recent: string[];
   recording: boolean;
@@ -477,3 +478,35 @@ export type AssistantEvent =
   | { type: "notice"; text: string }
   | { type: "error"; message: string }
   | { type: "done" };
+
+export interface Suggestion {
+  key: string;
+  kind: "no_tests" | "undefined_vars" | "monitor_failing" | "no_docs";
+  count: number;
+  names: string[];
+  paths: string[];
+}
+
+// Conta Google e sincronização dos ajustes.
+export type CloudSection = "appearance" | "ai" | "workspaces" | "secrets";
+export interface CloudState {
+  /** Este build tem o client do Google (login possível). */
+  available: boolean;
+  signed_in: boolean;
+  email: string | null;
+  name: string | null;
+  /** Login em andamento (navegador aberto). */
+  signing_in: boolean;
+  syncing: boolean;
+  /** Última sincronização que deu certo (ms). */
+  last_sync: number | null;
+  error: string | null;
+  /** Os segredos sincronizados estão trancados: falta a senha neste computador. */
+  needs_password: boolean;
+  /** Já existe senha de sincronização (nesta conta). */
+  has_password: boolean;
+  /** Sincroniza os segredos (chaves de API e variáveis secretas), cifrados. */
+  secrets: boolean;
+  /** Partes que não sincronizam. */
+  off: CloudSection[];
+}

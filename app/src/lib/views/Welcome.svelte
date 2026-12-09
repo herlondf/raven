@@ -2,10 +2,10 @@
   import Icon from "$lib/components/Icon.svelte";
   import Highlight from "$lib/components/Highlight.svelte";
   import { store } from "$lib/store.svelte";
-  import { api, pickFolder, pickImport } from "$lib/api";
+  import { api } from "$lib/api";
   import { baseName } from "$lib/format";
   import { fuzzy } from "$lib/match";
-  import { createSample } from "$lib/sample";
+  import { create, importAny, open, sample } from "$lib/workspace-actions";
   import { t } from "$lib/i18n.svelte";
 
   let query = $state("");
@@ -16,41 +16,6 @@
       .filter((r) => r.m)
       .sort((a, b) => b.m!.score - a.m!.score),
   );
-
-  async function open() {
-    const dir = await pickFolder(t("Abrir workspace (pasta com raven.yaml)"));
-    if (dir) await store.openWorkspace(dir);
-  }
-
-  /** Pede a pasta e o nome e cria o workspace. Devolve se deu certo. */
-  async function newWorkspace(title: string, suggested?: string): Promise<boolean> {
-    const dir = await pickFolder(title);
-    if (!dir) return false;
-    const name = await store.ask(t("Nome do workspace"), suggested ?? baseName(dir), t("Criar"));
-    if (!name) return false;
-    await store.createWorkspace(dir, name);
-    return !!store.workspace;
-  }
-
-  async function create() {
-    await newWorkspace(t("Pasta do novo workspace"));
-  }
-
-  async function importAny() {
-    const file = await pickImport(t("Importar: Postman, OpenAPI, Insomnia ou HAR"));
-    if (!file) return;
-    const name = baseName(file).replace(/\.(postman_collection|postman_environment|openapi|swagger)?\.(json|ya?ml|har)$/i, "");
-    if (!(await newWorkspace(t("Pasta do workspace que vai receber a importação"), name))) return;
-    await store.importInto(file);
-  }
-
-  async function sample() {
-    if (!(await newWorkspace(t("Pasta para o workspace de exemplo"), t("Exemplo")))) return;
-    await store.attempt(async () => {
-      const env = await createSample();
-      await store.setEnvironment(env);
-    }, t("Workspace de exemplo pronto. Abra “Listar posts” e envie."));
-  }
 
   async function forget(path: string) {
     store.recent = await api.forgetWorkspace(path);

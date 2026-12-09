@@ -25,9 +25,13 @@ jobs:
     permissions:
       contents: write
     env:
+      # Cliente OAuth do Google para o login e a sincronização (docs/google-sync.md).
+      RAVEN_GOOGLE_CLIENT_ID: ${{ secrets.RAVEN_GOOGLE_CLIENT_ID }}
+      RAVEN_GOOGLE_CLIENT_SECRET: ${{ secrets.RAVEN_GOOGLE_CLIENT_SECRET }}
       # Caches em volumes do podman: sobrevivem entre execuções.
       RUN: >-
         docker run --rm --security-opt label=disable --memory=12g --memory-swap=12g
+        -e RAVEN_GOOGLE_CLIENT_ID -e RAVEN_GOOGLE_CLIENT_SECRET
         -v ${{ github.workspace }}:${{ github.workspace }} -w ${{ github.workspace }}
         -v raven-ci-cache:/cache -v raven-ci-registry:/opt/cargo/registry
         localhost/raven-ci

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["app/src-tauri", "crates/raven-core", "crates/raven-mcp", "crates/raven-cli", "crates/raven-ai"]
+members = ["app/src-tauri", "crates/raven-core", "crates/raven-mcp", "crates/raven-cli", "crates/raven-ai", "crates/raven-sync"]
 
 [profile.release]
 codegen-units = 1

@@ -59,6 +59,18 @@ export const api = {
   assistantSend: (text: string, attach: T.AssistantAttach) =>
     invoke<void>("assistant_send", { text, attach, lang: i18n.lang }),
   assistantDecide: (id: string, approve: boolean) => invoke<void>("assistant_decide", { id, approve, lang: i18n.lang }),
+  cloudState: () => invoke<T.CloudState>("cloud_state"),
+  cloudSignIn: () => invoke<void>("cloud_sign_in"),
+  cloudCancelSignIn: () => invoke<void>("cloud_cancel_sign_in"),
+  /** `erase` também apaga o arquivo sincronizado no Drive. */
+  cloudSignOut: (erase: boolean) => invoke<void>("cloud_sign_out", { erase }),
+  cloudSyncNow: () => invoke<void>("cloud_sync_now"),
+  cloudSetPassword: (password: string) => invoke<void>("cloud_set_password", { password }),
+  cloudUnlock: (password: string) => invoke<void>("cloud_unlock", { password }),
+  cloudOptions: (secrets: boolean, off: T.CloudSection[]) => invoke<T.CloudState>("cloud_options", { secrets, off }),
+  /** A tela manda a aparência (tema, idioma…) para entrar na sincronização. */
+  cloudPutAppearance: (data: unknown) => invoke<void>("cloud_put_appearance", { data }),
+  suggestions: () => invoke<T.Suggestion[]>("suggestions"),
   assistantUndo: (id: string) => invoke<void>("assistant_undo", { id }),
   assistantCancel: () => invoke<void>("assistant_cancel"),
   assistantReset: () => invoke<void>("assistant_reset"),

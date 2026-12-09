@@ -1,5 +1,6 @@
 <script lang="ts">
   // Paleta: Ctrl+K (comandos e requisições) e Ctrl+P (só requisições).
+  import { setup } from "$lib/setup.svelte";
   import { assistant } from "$lib/assistant.svelte";
   import Icon from "./Icon.svelte";
   import Highlight from "./Highlight.svelte";
@@ -148,6 +149,11 @@
 
     const mcp = store.mcp;
     add("IA", "assistant", assistant.open ? "Fechar o assistente" : "Abrir o assistente", () => assistant.toggle(), "robot", "Ctrl+Shift+I");
+    add("Aparência", "setup", "Configurar o Raven (assistente de primeira execução)", () => setup.show(0), "wand");
+    add("Aparência", "account", "Conta Google e sincronização", () => {
+      store.view = "settings";
+      store.settingsFocus = "account";
+    }, "cloud-check");
     const undoable = assistant.lastUndo;
     if (undoable) add("IA", "assistant-undo", "Desfazer a última ação do assistente", () => assistant.undo(undoable.id), "undo");
     add("IA", "assistant-new", "Nova conversa com o assistente", () => {

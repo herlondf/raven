@@ -1,6 +1,7 @@
 //! Casca do app: expõe a Session do raven-core para a tela por commands,
 //! repassa os eventos da Session para a tela e cuida do servidor MCP.
 
+mod cloud;
 mod settings;
 
 use std::path::PathBuf;
@@ -58,6 +59,8 @@ struct AppSnapshot {
     /// Idioma do sistema pelas variáveis de ambiente (RAVEN_LANG, LC_ALL, LANG…), quando
     /// houver: no Linux o WebView nem sempre segue o LANG.
     system_lang: Option<String>,
+    /// RAVEN_NO_SETUP=1 (testes): o assistente de primeira execução não abre sozinho.
+    setup_disabled: bool,
 }
 
 impl AppState {
@@ -138,6 +141,7 @@ async fn app_state(state: State<'_, AppState>) -> CmdResult<AppSnapshot> {
             .filter_map(|k| std::env::var(k).ok())
             .find(|v| !v.is_empty() && v != "C" && v != "POSIX")
             .map(|v| v.to_lowercase()),
+        setup_disabled: std::env::var("RAVEN_NO_SETUP").is_ok_and(|v| v == "1"),
     })
 }
 
@@ -295,6 +299,11 @@ async fn assistant_decide(
     let assistant = state.assistant.clone();
     tauri::async_runtime::spawn(async move { assistant.decide(setup, &id, approve).await });
     Ok(())
+}
+
+#[tauri::command]
+fn suggestions(state: State<'_, AppState>) -> CmdResult<Vec<raven_core::suggest::Suggestion>> {
+    state.session.suggestions().map_err(err)
 }
 
 #[tauri::command]
@@ -987,6 +996,8 @@ pub fn run() {
                 },
                 inflight: Mutex::new(Default::default()),
             });
+            app.manage(cloud::Cloud::new(&config_dir));
+            cloud::Cloud::start(app.handle().clone());
 
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
@@ -1019,6 +1030,16 @@ pub fn run() {
             assistant_undo,
             assistant_cancel,
             assistant_reset,
+            suggestions,
+            cloud::cloud_state,
+            cloud::cloud_sign_in,
+            cloud::cloud_cancel_sign_in,
+            cloud::cloud_sign_out,
+            cloud::cloud_sync_now,
+            cloud::cloud_set_password,
+            cloud::cloud_unlock,
+            cloud::cloud_options,
+            cloud::cloud_put_appearance,
             set_mcp,
             set_recording,
             open_workspace,

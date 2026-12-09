@@ -1,5 +1,8 @@
 <script lang="ts">
   import { assistant } from "$lib/assistant.svelte";
+  import { cloud } from "$lib/cloud.svelte";
+  import { setup } from "$lib/setup.svelte";
+  import SetupWizard from "$lib/components/SetupWizard.svelte";
   import AssistantPanel from "$lib/components/AssistantPanel.svelte";
   import { i18n, t } from "$lib/i18n.svelte";
   import { onMount } from "svelte";
@@ -38,11 +41,30 @@
     ["settings", "settings", "Ajustes"],
   ];
 
+  // Sugestões do assistente acompanham a árvore, os ambientes e os monitors.
+  $effect(() => {
+    void store.tree;
+    void store.environments;
+    void store.activeEnv;
+    void store.monitors.map((m) => m.results[0]?.ts);
+    assistant.refreshSuggestions(store.workspace?.root ?? null);
+  });
+
+  // Assistente de primeira execução: decide uma vez, quando o app fica pronto.
+  let setupChecked = false;
+  $effect(() => {
+    if (!store.ready || setupChecked) return;
+    setupChecked = true;
+    if (setup.start(store.recent.length > 0, store.setupDisabled) === "new-feature")
+      store.toast("info", t("Novo: um assistente de configuração (conta Google, IA, MCP). Abra pela paleta: Ctrl+K → “Configurar o Raven”."));
+  });
+
   onMount(() => {
     ui.init();
     document.documentElement.lang = i18n.locale;
     store.init();
     assistant.init();
+    cloud.init();
     // Commit ou checkout feito no terminal aparece ao voltar para a janela.
     const onFocus = () => store.refreshGit();
     window.addEventListener("focus", onFocus);
@@ -82,7 +104,7 @@
   }
 
   function onKeydown(e: KeyboardEvent) {
-    if (store.dialog) return;
+    if (store.dialog || setup.open) return;
     const mod = e.ctrlKey || e.metaKey;
     if (!mod) return;
     const key = e.key.toLowerCase();
@@ -223,7 +245,7 @@
       {/if}
       <span class="spacer"></span>
       <button class="sb" class:on={assistant.open} onclick={() => assistant.toggle()} title={t("Assistente (Ctrl+Shift+I)")} aria-label={t("Assistente")} data-testid="status-assistant">
-        <Icon name="robot" size={13} />{#if assistant.waiting}<span class="count-badge">{assistant.waiting}</span>{/if}
+        <Icon name="robot" size={13} />{#if assistant.waiting}<span class="count-badge">{assistant.waiting}</span>{:else if assistant.visibleSuggestions.length && !assistant.open}<span class="count-badge soft">{assistant.visibleSuggestions.length}</span>{/if}
       </button>
       {#if store.aiActivity}<span class="ai" data-testid="status-ai">{t("IA")} {store.aiActivity.text}</span>{/if}
       {#if store.recording}<span class="rec" data-testid="status-recording">● {t("gravando")}</span>{/if}
@@ -241,6 +263,7 @@
   </div>
 {/if}
 
+<SetupWizard />
 <Modal />
 <Palette />
 <CodeDialog />
@@ -275,6 +298,11 @@
 
   .app.no-ws.with-ai {
     grid-template-columns: minmax(0, 1fr) var(--ai-w);
+  }
+
+  .count-badge.soft {
+    background: var(--surface-2);
+    color: var(--text);
   }
 
   .count-badge {

@@ -102,5 +102,5 @@ ajustável.
 ## Fora por enquanto
 
 - gRPC
-- Sincronização em nuvem e contas (contra a proposta: o git já faz isso)
+- Sincronizar collections pela nuvem (o git já faz isso; só os ajustes vão para o Drive, opcional)
 - macOS (precisa de um Mac para empacotar)

@@ -4,7 +4,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { api } from "./api";
 import { t } from "./i18n.svelte";
-import type { AiSettings, AssistantAttach, AssistantEvent } from "./types";
+import type { AiSettings, AssistantAttach, AssistantEvent, Suggestion } from "./types";
 
 export type CardState = "waiting" | "running" | "done" | "failed" | "declined";
 
@@ -28,6 +28,7 @@ export type Item =
   | { kind: "error"; text: string };
 
 const KEY = "raven.assistant";
+const DISMISSED = "raven.suggestions.off";
 
 class Assistant {
   open = $state(false);
@@ -39,6 +40,19 @@ class Assistant {
   attachRequest = $state(true);
   /** Pede o foco na caixa de texto (o painel observa). */
   focusTick = $state(0);
+  /** Sugestões calculadas sem IA (requisições sem teste, variável faltando…). */
+  suggestions = $state<Suggestion[]>([]);
+  /** Escondidas só nesta sessão ("Agora não"). */
+  private later = $state<string[]>([]);
+  /** "Não perguntar de novo", por workspace: "raiz\nchave". */
+  private off = $state<string[]>(loadOff());
+  private timer: ReturnType<typeof setTimeout> | undefined;
+
+  /** Sugestões que ainda valem para este workspace. */
+  visibleSuggestions = $derived(
+    this.suggestions.filter((s) => !this.later.includes(s.key) && !this.off.includes(`${this.root}\n${s.key}`)),
+  );
+  root = $state("");
 
   /** Cartões esperando o OK do usuário. */
   waiting = $derived(this.items.filter((i) => i.kind === "card" && i.state === "waiting").length);
@@ -73,6 +87,30 @@ class Assistant {
     } catch {
       this.settings = null;
     }
+  }
+
+  /** Recalcula as sugestões (com uma pequena espera para juntar mudanças). */
+  refreshSuggestions(root: string | null) {
+    clearTimeout(this.timer);
+    if (!root) {
+      this.suggestions = [];
+      return;
+    }
+    this.root = root;
+    this.timer = setTimeout(async () => {
+      try {
+        this.suggestions = await api.suggestions();
+      } catch {
+        this.suggestions = [];
+      }
+    }, 600);
+  }
+
+  dismiss(key: string, forever: boolean) {
+    if (forever) {
+      this.off.push(`${this.root}\n${key}`);
+      localStorage.setItem(DISMISSED, JSON.stringify(this.off));
+    } else this.later.push(key);
   }
 
   toggle(force?: boolean) {
@@ -176,6 +214,15 @@ class Assistant {
         this.busy = false;
         break;
     }
+  }
+}
+
+function loadOff(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(DISMISSED) ?? "[]");
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
   }
 }
 

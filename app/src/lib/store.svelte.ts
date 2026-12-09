@@ -294,6 +294,8 @@ class Store {
   dialog = $state<Dialog | null>(null);
   /** Última ação vinda do MCP, para o indicador na barra. */
   aiActivity = $state<{ text: string; ts: number } | null>(null);
+  /** Testes automáticos: o assistente de primeira execução não abre sozinho. */
+  setupDisabled = $state(false);
   /** Seção dos Ajustes para rolar até ela ao abrir ("ai", "account"…). */
   settingsFocus = $state<string | null>(null);
   menu = $state<Menu | null>(null);
@@ -337,6 +339,7 @@ class Store {
     this.recent = s.recent;
     this.recording = s.recording;
     this.mcp = s.mcp;
+    this.setupDisabled = !!s.setup_disabled;
     if (s.workspace && s.workspace.root !== this.workspace?.root) {
       await this.loadWorkspace(s.workspace);
     }
