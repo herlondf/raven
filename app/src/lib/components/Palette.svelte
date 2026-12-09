@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Paleta: Ctrl+K (comandos e requisições) e Ctrl+P (só requisições).
+  // Paleta: Ctrl+K ou Ctrl+Shift+P (comandos e requisições) e Ctrl+P (só requisições).
   import { setup } from "$lib/setup.svelte";
   import { assistant } from "$lib/assistant.svelte";
   import Icon from "./Icon.svelte";
@@ -131,9 +131,15 @@
         add("Ambiente", `env-${e}`, t("Ambiente: {nome}", { nome: e }), () => store.setEnvironment(e), "globe", undefined, store.activeEnv !== e);
     }
 
-    add("Workspace", "cookies", "Ver cookies e rede", () => (store.view = "settings"), "globe", undefined, ws);
+    add("Workspace", "cookies", "Ver cookies e rede", () => {
+      store.view = "settings";
+      store.settingsFocus = "network";
+    }, "globe", undefined, ws);
     add("Workspace", "run-all", "Rodar todos os testes", () => store.runTarget(""), "play", undefined, ws);
-    add("Workspace", "import", "Importar do Postman", () => (store.view = "settings"), "import", undefined, ws);
+    add("Workspace", "import", "Importar do Postman", () => {
+      store.view = "settings";
+      store.settingsFocus = "import";
+    }, "import", undefined, ws);
     add("Workspace", "switch-ws", "Trocar de workspace", () => api.closeWorkspace(), "switch", undefined, ws);
     add("Workspace", "open-ws", "Abrir workspace…", async () => {
       const dir = await pickFolder(t("Abrir workspace (pasta com raven.yaml)"));
@@ -272,7 +278,7 @@
   <div class="backdrop" role="presentation" onclick={() => (store.palette = null)}></div>
   <div class="palette" role="dialog" aria-label={t("Paleta de comandos")} data-testid="palette">
     <label class="search">
-      <Icon name={store.palette === "requests" ? "search" : "command"} size={17} />
+      <Icon name="search" size={17} />
       <input
         bind:this={input}
         bind:value={query}
@@ -325,18 +331,12 @@
 {/if}
 
 <style>
+  /* Sem véu escuro (como no Spider): a camada só fecha a paleta no clique fora. */
   .backdrop {
     position: fixed;
     inset: 0;
-    background: rgb(0 0 0 / 0.35);
+    background: transparent;
     z-index: 55;
-    animation: fade 0.1s ease-out;
-  }
-
-  @keyframes fade {
-    from {
-      opacity: 0;
-    }
   }
 
   .palette {
@@ -344,14 +344,15 @@
     top: 72px;
     left: 50%;
     transform: translateX(-50%);
-    width: min(640px, 92vw);
-    max-height: min(560px, calc(100vh - 120px));
+    width: min(580px, calc(100vw - 40px));
+    max-height: calc(100vh - 112px);
     display: flex;
     flex-direction: column;
-    background: var(--surface-2);
+    padding: 8px;
+    background: var(--window);
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-large);
-    box-shadow: var(--shadow);
+    box-shadow: var(--shadow-popup);
     z-index: 56;
     overflow: hidden;
     animation: drop 0.12s ease-out;
@@ -367,15 +368,17 @@
   .search {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 0 14px;
-    height: 48px;
+    gap: 8px;
+    padding: 2px 6px 8px;
     border-bottom: 1px solid var(--border);
     color: var(--muted);
   }
 
   .search input {
     flex: 1;
+    min-width: 0;
+    height: 24px;
+    padding: 0;
     border: 0;
     outline: none;
     background: none;
@@ -383,14 +386,19 @@
     color: var(--text);
   }
 
+  .search input::placeholder {
+    color: var(--faint);
+  }
+
   .list {
     flex: 1;
+    max-height: 420px;
     overflow: auto;
-    padding: 4px 6px 6px;
+    padding-top: 4px;
   }
 
   .group {
-    padding: 10px 8px 4px;
+    padding: 8px 8px 4px;
     font-size: 10.5px;
     font-weight: 600;
     text-transform: uppercase;
@@ -403,31 +411,25 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    height: 32px;
-    padding: 0 10px;
+    height: calc(var(--row-h) + 4px);
+    padding: 0 8px;
     border: 0;
     border-radius: var(--radius);
     background: none;
+    font-size: 13.5px;
     text-align: left;
   }
 
   button.sel {
-    background: var(--accent);
-    color: var(--accent-text);
+    background: var(--selection-bg);
+    color: var(--selection-fg);
   }
 
   button.sel .ic,
   button.sel .detail,
-  button.sel .sc,
-  button.sel .method {
-    color: inherit !important;
-    opacity: 0.85;
-  }
-
-  button.sel :global(mark) {
+  button.sel .sc {
     color: inherit;
-    text-decoration: underline;
-    text-underline-offset: 2px;
+    opacity: 0.8;
   }
 
   .ic {
@@ -439,7 +441,7 @@
     width: 34px;
     font-family: var(--mono);
     font-size: 9.5px;
-    font-weight: 700;
+    font-weight: 600;
     flex: none;
   }
 
@@ -464,13 +466,14 @@
   }
 
   .sc {
-    font-family: var(--mono);
-    font-size: 11px;
-    color: var(--faint);
+    flex: none;
+    font-size: 12px;
+    color: var(--muted);
   }
 
   .none {
-    padding: 16px;
+    margin: 0;
+    padding: 14px 8px;
     color: var(--muted);
   }
 
@@ -478,7 +481,8 @@
     display: flex;
     gap: 14px;
     align-items: center;
-    padding: 8px 14px;
+    margin-top: 4px;
+    padding: 8px 6px 0;
     border-top: 1px solid var(--border);
     font-size: 11.5px;
     color: var(--faint);
@@ -490,5 +494,11 @@
 
   .spacer {
     flex: 1;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .palette {
+      animation: none;
+    }
   }
 </style>

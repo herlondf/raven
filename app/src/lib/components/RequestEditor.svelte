@@ -628,7 +628,7 @@
     background: color-mix(in srgb, var(--m) 10%, transparent);
     color: var(--m);
     font-family: var(--mono);
-    font-weight: 700;
+    font-weight: 600;
     font-size: 12.5px;
     outline: none;
   }
@@ -844,7 +844,7 @@
 
   .ex-status {
     font-family: var(--mono);
-    font-weight: 700;
+    font-weight: 600;
   }
 
   .ex-size {

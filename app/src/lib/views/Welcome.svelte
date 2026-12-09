@@ -1,4 +1,6 @@
 <script lang="ts">
+  // Tela inicial (sem workspace), no jeito da do Spider: título e frase na mesma linha,
+  // quatro atalhos lado a lado, filtro e a lista de recentes alinhados à esquerda.
   import Icon from "$lib/components/Icon.svelte";
   import Highlight from "$lib/components/Highlight.svelte";
   import { store } from "$lib/store.svelte";
@@ -39,158 +41,136 @@
 </script>
 
 <div class="welcome" data-testid="welcome">
-  <div class="box">
-    <header>
-      <img src="/favicon.svg" alt="" class="logo" />
-      <div>
-        <h1>Raven</h1>
-        <p class="tag">{t("Cliente de API. Sem conta, sem nuvem, sem propaganda. Suas collections são arquivos.")}</p>
-      </div>
-    </header>
+  <header>
+    <h1>Raven</h1>
+    <p class="tag">{t("Cliente de API. Sem conta, sem nuvem, sem propaganda. Suas collections são arquivos.")}</p>
+  </header>
 
-    <div class="actions">
-      {#each actions as a (a.id)}
-        <button class="action card" class:primary={a.id === "open"} onclick={a.run} data-testid="welcome-{a.id}">
-          <span class="a-icon"><Icon name={a.icon} size={22} /></span>
+  <div class="actions">
+    {#each actions as a (a.id)}
+      <button class="action" onclick={a.run} data-testid="welcome-{a.id}">
+        <span class="a-icon"><Icon name={a.icon} size={18} /></span>
+        <span class="a-text">
           <span class="a-title">{t(a.title)}</span>
           <span class="a-desc">{t(a.desc)}</span>
-        </button>
-      {/each}
-    </div>
-
-    <section class="recent">
-      <div class="r-head">
-        <h2>{t("Recentes")}</h2>
-        {#if store.recent.length > 4}
-          <label class="search">
-            <Icon name="search" size={14} />
-            <input bind:value={query} placeholder={t("Buscar workspace")} spellcheck="false" data-testid="recent-search" />
-          </label>
-        {/if}
-      </div>
-      {#if store.recent.length}
-        <ul data-testid="recent-list">
-          {#each recent as { path } (path)}
-            <li>
-              <button class="ws" onclick={() => store.openWorkspace(path)} data-testid="recent-{baseName(path)}">
-                <span class="avatar">{initials(baseName(path))}</span>
-                <span class="ws-text">
-                  <strong><Highlight text={baseName(path)} {query} /></strong>
-                  <span class="ws-path" data-sensitive>{parent(path)}</span>
-                </span>
-                <span class="go"><Icon name="caret-right" size={14} /></span>
-              </button>
-              <button class="icon forget" title={t("Tirar da lista (não apaga a pasta)")} aria-label={t("Tirar da lista")} onclick={() => forget(path)}><Icon name="x" size={14} /></button>
-            </li>
-          {:else}
-            <li class="none">{t("Nenhum workspace com “{busca}”.", { busca: query })}</li>
-          {/each}
-        </ul>
-      {:else}
-        <div class="empty-recent">
-          <p>{t("Nenhum workspace aberto ainda.")}</p>
-          <button class="btn" onclick={sample} data-testid="welcome-sample"><Icon name="sparkle" size={15} />{t("Criar um workspace de exemplo")}</button>
-        </div>
-      {/if}
-    </section>
-
-    <footer>
-      <span><kbd>Ctrl</kbd> <kbd>K</kbd> {t("comandos")}</span>
-      <span><kbd>Ctrl</kbd> <kbd>T</kbd> {t("requisição avulsa")}</span>
-      {#if store.recent.length}<button class="link" onclick={sample}>{t("criar workspace de exemplo")}</button>{/if}
-    </footer>
+        </span>
+      </button>
+    {/each}
   </div>
+
+  <section class="recent">
+    <div class="r-head">
+      <h2>{t("Recentes")}</h2>
+      {#if store.recent.length}
+        <label class="search">
+          <Icon name="search" size={14} />
+          <input bind:value={query} placeholder={t("Filtrar workspaces")} spellcheck="false" data-testid="recent-search" />
+        </label>
+        <span class="spacer"></span>
+        <button class="btn ghost" onclick={sample}><Icon name="sparkle" size={14} />{t("Criar workspace de exemplo")}</button>
+      {/if}
+    </div>
+    {#if store.recent.length}
+      <ul data-testid="recent-list">
+        {#each recent as { path } (path)}
+          <li>
+            <button class="ws" onclick={() => store.openWorkspace(path)} data-testid="recent-{baseName(path)}">
+              <span class="avatar">{initials(baseName(path))}</span>
+              <span class="ws-text">
+                <strong><Highlight text={baseName(path)} {query} /></strong>
+                <span class="ws-path" data-sensitive>{parent(path)}</span>
+              </span>
+            </button>
+            <button class="icon forget" title={t("Tirar da lista (não apaga a pasta)")} aria-label={t("Tirar da lista")} onclick={() => forget(path)}><Icon name="x" size={14} /></button>
+          </li>
+        {:else}
+          <li class="none">{t("Nenhum workspace com “{busca}”.", { busca: query })}</li>
+        {/each}
+      </ul>
+    {:else}
+      <div class="empty-recent">
+        <span class="e-icon"><Icon name="folder-open" size={26} /></span>
+        <strong>{t("Nenhum workspace ainda")}</strong>
+        <p>{t("Abra uma pasta com raven.yaml, crie um workspace novo ou comece pelo exemplo.")}</p>
+        <button class="btn" onclick={sample} data-testid="welcome-sample"><Icon name="sparkle" size={15} />{t("Criar um workspace de exemplo")}</button>
+      </div>
+    {/if}
+  </section>
 </div>
 
 <style>
   .welcome {
     height: 100%;
     overflow: auto;
-    display: grid;
-    place-items: center;
-    padding: 32px 24px;
-    background:
-      radial-gradient(1200px 500px at 50% -10%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 70%),
-      var(--bg);
-  }
-
-  .box {
-    width: min(720px, 100%);
+    padding: 24px;
+    background: var(--bg);
   }
 
   header {
     display: flex;
-    align-items: center;
-    gap: 16px;
-    margin-bottom: 28px;
-  }
-
-  .logo {
-    width: 56px;
-    height: 56px;
-    filter: drop-shadow(0 6px 18px color-mix(in srgb, var(--accent) 35%, transparent));
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    margin-bottom: 18px;
   }
 
   h1 {
-    font-size: 34px;
+    font-size: 26px;
+    font-weight: 600;
     margin: 0;
-    letter-spacing: -0.02em;
-    line-height: 1.1;
+    letter-spacing: -0.01em;
+    line-height: 1.2;
   }
 
   .tag {
     color: var(--muted);
-    margin: 4px 0 0;
+    margin: 0;
   }
 
   .actions {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 10px;
+    max-width: 1100px;
   }
 
   .action {
     display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 4px;
-    padding: 14px;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    padding: 12px;
     text-align: left;
-    border: 1px solid var(--border);
+    border: 1px solid transparent;
     border-radius: var(--radius-large);
-    background: var(--surface);
-    transition:
-      border-color 0.12s,
-      transform 0.12s,
-      background 0.12s;
+    background: var(--faint-bg);
+    color: var(--text);
   }
 
   .action:hover {
     border-color: var(--border-strong);
-    background: var(--surface-2);
-    transform: translateY(-1px);
   }
 
-  .action:focus-visible {
-    outline: none;
-    border-color: var(--accent);
-    box-shadow: 0 0 0 3px var(--accent-soft);
+  .action:active {
+    background: var(--btn);
   }
 
   .a-icon {
-    display: inline-grid;
+    flex: none;
+    display: grid;
     place-items: center;
     width: 36px;
     height: 36px;
-    margin-bottom: 6px;
-    border-radius: 9px;
-    background: var(--surface-3);
-    color: var(--muted);
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    color: var(--accent-fg);
   }
 
-  .action.primary .a-icon {
-    background: var(--accent);
-    color: #fff;
+  .a-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
   }
 
   .a-title {
@@ -199,40 +179,49 @@
 
   .a-desc {
     font-size: 12px;
-    color: var(--faint);
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .recent {
-    margin-top: 30px;
+    margin-top: 24px;
+    max-width: 1100px;
   }
 
   .r-head {
     display: flex;
     align-items: center;
-    justify-content: space-between;
     gap: 12px;
     margin-bottom: 8px;
   }
 
   h2 {
-    font-size: 11.5px;
+    font-size: 13px;
     font-weight: 600;
-    color: var(--faint);
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
     margin: 0;
+  }
+
+  .spacer {
+    flex: 1;
   }
 
   .search {
     display: flex;
     align-items: center;
     gap: 6px;
-    height: 28px;
+    height: var(--control-h);
+    width: 260px;
     padding: 0 8px;
-    border: 1px solid var(--border);
+    border: 1px solid var(--field-border, transparent);
     border-radius: var(--radius);
-    background: var(--surface);
+    background: var(--field);
     color: var(--faint);
+  }
+
+  .search:hover {
+    border-color: var(--border-strong);
   }
 
   .search:focus-within {
@@ -240,11 +229,12 @@
   }
 
   .search input {
+    flex: 1;
+    min-width: 0;
     border: 0;
     outline: none;
     background: none;
     color: var(--text);
-    width: 180px;
   }
 
   ul {
@@ -253,7 +243,7 @@
     padding: 0;
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-    gap: 6px;
+    gap: 4px 8px;
   }
 
   li {
@@ -265,30 +255,30 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 9px 36px 9px 10px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-large);
-    background: var(--surface);
+    padding: 6px 36px 6px 8px;
+    border: 0;
+    border-radius: var(--radius);
+    background: none;
+    color: var(--text);
     text-align: left;
     min-width: 0;
   }
 
   .ws:hover {
-    background: var(--surface-2);
-    border-color: var(--border-strong);
+    background: var(--btn);
   }
 
   .avatar {
     flex: none;
     display: grid;
     place-items: center;
-    width: 32px;
-    height: 32px;
-    border-radius: 8px;
-    background: var(--accent-soft);
-    color: var(--accent-fg);
-    font-weight: 700;
-    font-size: 12.5px;
+    width: 28px;
+    height: 28px;
+    border-radius: var(--radius);
+    background: var(--selection-bg);
+    color: var(--selection-fg);
+    font-weight: 600;
+    font-size: 12px;
   }
 
   .ws-text {
@@ -306,16 +296,11 @@
   }
 
   .ws-path {
-    font-size: 11.5px;
-    color: var(--faint);
+    font-size: 12px;
+    color: var(--muted);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-
-  .go {
-    display: inline-flex;
-    color: var(--faint);
   }
 
   .forget {
@@ -331,49 +316,42 @@
     opacity: 1;
   }
 
-  li:hover .go {
-    visibility: hidden;
-  }
-
   .none {
-    color: var(--faint);
+    color: var(--muted);
     padding: 8px 2px;
   }
 
+  /* Lista vazia: a caixa tracejada (só aqui, como no Spider). */
   .empty-recent {
     display: flex;
+    flex-direction: column;
     align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 14px 16px;
+    text-align: center;
+    gap: 6px;
+    padding: 28px 16px;
     border: 1px dashed var(--border-strong);
     border-radius: var(--radius-large);
     color: var(--muted);
   }
 
-  .empty-recent p {
-    margin: 0;
-  }
-
-  footer {
-    display: flex;
-    gap: 18px;
-    align-items: center;
-    margin-top: 26px;
-    color: var(--faint);
-    font-size: 12px;
-  }
-
-  .link {
-    margin-left: auto;
-    border: 0;
-    background: none;
+  .e-icon {
+    display: grid;
+    place-items: center;
+    width: 56px;
+    height: 56px;
+    margin-bottom: 6px;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
     color: var(--accent-fg);
-    font-size: 12px;
-    padding: 0;
   }
 
-  .link:hover {
-    text-decoration: underline;
+  .empty-recent strong {
+    font-size: 17px;
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  .empty-recent p {
+    margin: 0 0 8px;
   }
 </style>

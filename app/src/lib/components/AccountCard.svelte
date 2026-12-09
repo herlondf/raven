@@ -5,6 +5,7 @@
   import { store } from "$lib/store.svelte";
   import { i18n, t } from "$lib/i18n.svelte";
   import Icon from "./Icon.svelte";
+  import Spinner from "./Spinner.svelte";
   import type { CloudSection } from "$lib/types";
 
   const s = $derived(cloud.state);
@@ -68,7 +69,7 @@
     </p>
     {#if s.signing_in}
       <div class="row">
-        <span class="spin"></span>
+        <Spinner size={12} />
         <span>{t("Abrimos o login no navegador. Volte aqui quando terminar.")}</span>
         <button class="btn ghost" onclick={() => api.cloudCancelSignIn()}>{t("Cancelar")}</button>
       </div>
@@ -81,31 +82,36 @@
   </div>
 {:else}
   <div class="account" data-testid="cloud-signed-in">
-    <div class="who">
-      <span class="avatar">{(s.name || s.email || "?").slice(0, 1).toUpperCase()}</span>
-      <div class="id">
-        <strong>{s.name ?? s.email}</strong>
-        {#if s.name}<span class="muted">{s.email}</span>{/if}
+    <div class="card group">
+      <div class="line">
+        <span class="avatar" aria-hidden="true">{(s.name || s.email || "?").slice(0, 1).toUpperCase()}</span>
+        <div class="id">
+          <strong>{s.name ?? s.email}</strong>
+          {#if s.name}<span class="muted">{s.email}</span>{/if}
+        </div>
+        <span class="spacer"></span>
+        <button class="btn" onclick={() => signOut(false)} data-testid="cloud-sign-out"><Icon name="sign-out" size={14} />{t("Sair")}</button>
       </div>
-      <span class="spacer"></span>
-      <span class="status muted" data-testid="cloud-status">
-        {#if s.syncing}<span class="spin"></span>{t("Sincronizando…")}
-        {:else if s.error}<Icon name="warning" size={13} />{t("Erro")}
-        {:else if s.last_sync}<Icon name="cloud-check" size={14} />{t("Sincronizado {quando}", { quando: ago(s.last_sync) })}{/if}
-      </span>
-    </div>
-    {#if s.error}<p class="error" role="alert"><Icon name="warning" size={13} />{s.error}</p>{/if}
-    <div class="row">
-      <button class="btn" onclick={() => store.attempt(() => api.cloudSyncNow())} disabled={s.syncing} data-testid="cloud-sync-now"><Icon name="cloud-arrow" size={14} />{t("Sincronizar agora")}</button>
-      <button class="btn ghost" onclick={() => signOut(false)} data-testid="cloud-sign-out"><Icon name="sign-out" size={14} />{t("Sair")}</button>
+      <div class="line status-line">
+        <span class="status muted" data-testid="cloud-status">
+          {#if s.syncing}<Spinner size={12} />{t("Sincronizando…")}
+          {:else if s.error}<Icon name="warning" size={14} />{t("Erro")}
+          {:else if s.last_sync}<Icon name="cloud-check" size={14} />{t("Sincronizado {quando}", { quando: ago(s.last_sync) })}
+          {:else}<Icon name="cloud-arrow" size={14} />{t("Ainda não sincronizou")}{/if}
+        </span>
+        <span class="spacer"></span>
+        <button class="btn" onclick={() => store.attempt(() => api.cloudSyncNow())} disabled={s.syncing} data-testid="cloud-sync-now"><Icon name="refresh" size={14} />{t("Sincronizar agora")}</button>
+      </div>
+      {#if s.error}<p class="error" role="alert"><Icon name="warning" size={13} />{s.error}</p>{/if}
     </div>
 
-    <h4 class="sub">{t("O que sincroniza")}</h4>
+    <h4 class="sub">{t("O que sincronizar")}</h4>
     <div class="sections">
       {#each SECTIONS as [id, label] (id)}
         <label class="check"><input type="checkbox" checked={!s.off.includes(id)} onchange={(e) => toggleSection(id, (e.currentTarget as HTMLInputElement).checked)} />{t(label)}</label>
       {/each}
     </div>
+    <p class="never">{t("Nunca sincroniza: as collections (ficam no git), o histórico, as abas abertas e o tamanho da janela.")}</p>
 
     <h4 class="sub">{t("Segredos")}</h4>
     <label class="check">
@@ -114,7 +120,7 @@
     </label>
     {#if s.secrets}
       {#if s.needs_password}
-        <div class="lock" data-testid="cloud-locked">
+        <div class="lock card" data-testid="cloud-locked">
           <p><Icon name="lock" size={14} />{t("Os segredos sincronizados estão trancados neste computador. Digite a senha de sincronização.")}</p>
           <div class="row">
             <input class="field" type="password" bind:value={unlock} placeholder={t("Senha de sincronização")} onkeydown={(e) => e.key === "Enter" && doUnlock()} data-testid="cloud-unlock" />
@@ -124,7 +130,7 @@
         </div>
       {/if}
       {#if (!s.has_password && !s.needs_password) || changing}
-        <div class="lock">
+        <div class="lock card">
           <p>{t("Defina a senha de sincronização. Ela cifra os segredos antes de sair deste computador e não tem como ser recuperada: sem ela, os segredos sincronizados se perdem (o resto não).")}</p>
           <div class="row">
             <input class="field" type="password" bind:value={pass1} placeholder={t("Senha (mín. 8)")} autocomplete="new-password" data-testid="cloud-pass1" />
@@ -133,10 +139,15 @@
           </div>
         </div>
       {:else if s.has_password && !s.needs_password}
-        <p class="hint"><Icon name="lock" size={13} />{t("Segredos cifrados com a sua senha.")} <button class="link" onclick={() => (changing = true)}>{t("Trocar a senha")}</button></p>
+        <p class="hint inline"><Icon name="lock" size={13} />{t("Segredos cifrados com a sua senha.")} <button class="link" onclick={() => (changing = true)}>{t("Trocar a senha")}</button></p>
       {/if}
     {/if}
-    <button class="link danger" onclick={() => signOut(true)} data-testid="cloud-erase">{t("Apagar os dados sincronizados do Drive e sair")}</button>
+
+    <details class="advanced">
+      <summary>{t("Avançado")}</summary>
+      <p class="hint">{t("Apaga a cópia dos ajustes e dos segredos no seu Drive e sai da conta. Neste computador nada muda.")}</p>
+      <button class="btn" onclick={() => signOut(true)} data-testid="cloud-erase"><Icon name="trash" size={14} />{t("Apagar os dados sincronizados…")}</button>
+    </details>
   </div>
 {/if}
 
@@ -145,6 +156,13 @@
     color: var(--muted);
     line-height: 1.5;
     margin: 0 0 12px;
+  }
+
+  .hint.inline {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 8px 0 0;
   }
 
   .row {
@@ -161,31 +179,56 @@
 
   .btn.google {
     gap: 8px;
-    padding: 8px 14px;
+    min-width: 220px;
+    height: 32px;
+    padding: 0 14px;
+    font-size: 14px;
     font-weight: 600;
   }
 
-  .who {
+  .account {
+    max-width: 520px;
+  }
+
+  /* Quadro da conta: quem está logado e o estado da sincronização. */
+  .group {
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .line {
     display: flex;
     align-items: center;
     gap: 10px;
-    margin-bottom: 12px;
+    min-width: 0;
   }
 
   .avatar {
-    width: 34px;
-    height: 34px;
+    width: 40px;
+    height: 40px;
+    flex: none;
     border-radius: 50%;
     display: grid;
     place-items: center;
     background: var(--accent);
-    color: #fff;
-    font-weight: 700;
+    color: var(--accent-text);
+    font-size: 16px;
+    font-weight: 600;
   }
 
   .id {
     display: flex;
     flex-direction: column;
+    min-width: 0;
+  }
+
+  .id strong,
+  .id .muted {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .spacer {
@@ -194,27 +237,33 @@
 
   .muted {
     color: var(--muted);
-    font-size: 12.5px;
+    font-size: 12px;
   }
 
   .status {
     display: inline-flex;
     align-items: center;
     gap: 6px;
+    font-size: 13px;
   }
 
   .sub {
     margin: 18px 0 8px;
-    font-size: 12px;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--muted);
+    font-size: 13px;
+    font-weight: 600;
   }
 
   .sections {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
     gap: 6px 16px;
+  }
+
+  .never {
+    margin: 8px 0 0;
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.45;
   }
 
   .check {
@@ -227,9 +276,6 @@
   .lock {
     margin-top: 10px;
     padding: 12px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-large);
-    background: var(--surface);
   }
 
   .lock p {
@@ -243,35 +289,41 @@
     display: flex;
     gap: 6px;
     color: var(--danger);
-    margin: 10px 0 0;
+    margin: 0;
+  }
+
+  .signed-out .error {
+    margin-top: 10px;
   }
 
   .link {
     border: 0;
     background: none;
-    color: var(--accent);
+    color: var(--accent-fg);
     padding: 0;
     margin-top: 6px;
   }
 
-  .link.danger {
-    color: var(--danger);
-    margin-top: 16px;
-    font-size: 12.5px;
+  .hint .link {
+    margin: 0;
   }
 
-  .spin {
-    width: 12px;
-    height: 12px;
-    border: 2px solid var(--border);
-    border-top-color: var(--accent);
-    border-radius: 50%;
-    animation: spin 0.8s linear infinite;
+  /* Avançado: fechado por padrão, guarda a ação que apaga. */
+  .advanced {
+    margin-top: 18px;
   }
 
-  @keyframes spin {
-    to {
-      transform: rotate(360deg);
-    }
+  .advanced summary {
+    cursor: pointer;
+    font-weight: 600;
+    width: max-content;
+  }
+
+  .advanced[open] summary {
+    margin-bottom: 8px;
+  }
+
+  .advanced .hint {
+    margin-bottom: 8px;
   }
 </style>

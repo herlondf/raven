@@ -193,7 +193,7 @@
   }
 
   .row:hover {
-    background: var(--surface-2);
+    background: var(--btn);
   }
 
   .row:focus-visible {
@@ -201,19 +201,16 @@
     box-shadow: inset 0 0 0 1px var(--accent);
   }
 
+  /* Linha ativa: só a cor de seleção, sem barra de destaque (como no Spider). */
   .row.active {
-    background: var(--accent-soft);
+    background: var(--selection-bg);
+    color: var(--selection-fg);
   }
 
-  .row.active::before {
-    content: "";
-    position: absolute;
-    left: -6px;
-    top: 5px;
-    bottom: 5px;
-    width: 3px;
-    border-radius: 0 3px 3px 0;
-    background: var(--accent);
+  .row.active .ficon,
+  .row.active .count,
+  .row.active .more {
+    color: inherit;
   }
 
   .row.preview .name {
@@ -283,7 +280,7 @@
     text-align: center;
     font-family: var(--mono);
     font-size: 9.5px;
-    font-weight: 700;
+    font-weight: 600;
     letter-spacing: 0.02em;
     padding: 1px 0;
     border-radius: 4px;

@@ -74,15 +74,17 @@
     z-index: 70;
   }
 
+  /* Menu no molde do Spider: fundo de janela, raio 8, margem 6, itens de 26 px. */
   .menu {
     position: fixed;
     z-index: 71;
     min-width: 210px;
-    padding: 4px;
-    background: var(--surface-2);
+    padding: 6px;
+    gap: 2px;
+    background: var(--window);
     border: 1px solid var(--border-strong);
-    border-radius: var(--radius-large);
-    box-shadow: var(--shadow);
+    border-radius: 8px;
+    box-shadow: var(--shadow-popup);
     display: flex;
     flex-direction: column;
     animation: pop 0.08s ease-out;
@@ -99,7 +101,8 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    height: 30px;
+    height: var(--row-h);
+    flex: none;
     padding: 0 8px;
     border: 0;
     border-radius: var(--radius);
@@ -110,8 +113,16 @@
 
   button:hover:not(:disabled),
   button:focus-visible {
-    background: var(--accent-soft);
+    background: var(--selection-bg);
+    color: var(--selection-fg);
     outline: none;
+  }
+
+  button:hover:not(:disabled) .ic,
+  button:focus-visible .ic,
+  button:hover:not(:disabled) .sc,
+  button:focus-visible .sc {
+    color: inherit;
   }
 
   button:disabled {
@@ -133,9 +144,8 @@
   .sc {
     margin-left: 16px;
     white-space: nowrap;
-    font-size: 11px;
-    color: var(--faint);
-    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--muted);
   }
 
   .danger,
@@ -145,7 +155,13 @@
 
   .sep {
     height: 1px;
-    margin: 4px 6px;
+    margin: 3px 4px;
     background: var(--border);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .menu {
+      animation: none;
+    }
   }
 </style>

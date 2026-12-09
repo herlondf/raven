@@ -1,14 +1,68 @@
 <script lang="ts">
   import Icon from "$lib/components/Icon.svelte";
   import TreeItem, { drag } from "./TreeItem.svelte";
-  import { store } from "$lib/store.svelte";
+  import { store, type View } from "$lib/store.svelte";
   import { api, pickFolder, pickImport } from "$lib/api";
   import { filterTree, countRequests } from "$lib/match";
   import { t, tn } from "$lib/i18n.svelte";
+  import { ui } from "$lib/ui.svelte";
+  import { shortcut } from "$lib/keymap";
+  import { settingsWin } from "$lib/settings-window.svelte";
+
+  // As telas ficam no alto da lateral, como as do Spider ("Local Changes (2)", "All Commits"…).
+  const VIEWS: [View, string, string][] = [
+    ["requests", "requests", "Requisições"],
+    ["environments", "environments", "Ambientes"],
+    ["runner", "runner", "Runner"],
+    ["mock", "mock", "Mock server"],
+    ["webhook", "webhook", "Webhooks"],
+    ["monitors", "monitors", "Monitors"],
+    ["history", "history", "Histórico"],
+  ];
+
+  function count(view: View): number | null {
+    if (view === "requests") return total;
+    if (view === "environments") return store.environments.length;
+    if (view === "monitors") return store.monitors.length;
+    return null;
+  }
+
+  function live(view: View): boolean {
+    if (view === "mock") return !!store.mock?.running;
+    if (view === "webhook") return !!store.webhook?.running;
+    if (view === "monitors") return store.monitors.some((m) => m.running);
+    return false;
+  }
+
+  function isActive(view: View): boolean {
+    return store.view === view || (view === "requests" && (store.view === "folder" || store.view === "docs"));
+  }
+
+  // Divisória à direita: arrastar muda a largura (180–480, fica salva).
+  function startResize(e: PointerEvent) {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = ui.side;
+    const move = (ev: PointerEvent) => ui.setSide(startW + (ev.clientX - startX) / ui.zoom);
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      document.body.style.cursor = "";
+    };
+    document.body.style.cursor = "col-resize";
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  }
+
+  function resizeKey(e: KeyboardEvent) {
+    if (e.key === "ArrowLeft") ui.setSide(ui.side - 16);
+    else if (e.key === "ArrowRight") ui.setSide(ui.side + 16);
+    else return;
+    e.preventDefault();
+  }
 
   const tree = $derived(filterTree(store.tree, store.treeFilter));
   const total = $derived(store.tree.reduce((a, n) => a + countRequests(n), 0));
-  let filterEl = $state<HTMLInputElement | null>(null);
   let rootOver = $state(false);
 
   function wsMenu(e: MouseEvent) {
@@ -44,17 +98,25 @@
   }
 </script>
 
-<svelte:window
-  onkeydown={(e) => {
-    if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "f" && store.workspace) {
-      e.preventDefault();
-      store.view = "requests";
-      filterEl?.focus();
-    }
-  }}
-/>
-
 <aside class="sidebar">
+  <nav class="views" aria-label={t("Seções")}>
+    {#each VIEWS as [view, icon, label], i (view)}
+      {@const n = count(view)}
+      <button
+        class="view-row"
+        class:active={isActive(view)}
+        aria-current={isActive(view) ? "page" : undefined}
+        onclick={() => (store.view = view)}
+        title="{t(label)} ({shortcut(`view-${view}`) || `Ctrl+${i + 1}`})"
+        data-testid="nav-{view}"
+      >
+        <Icon name={icon} size={15} />
+        <span class="v-label">{t(label)}{#if n !== null}<span class="v-count">{" "}({n})</span>{/if}</span>
+        {#if live(view)}<span class="live" title={t("Ligado")}></span>{/if}
+      </button>
+    {/each}
+  </nav>
+
   <div class="ws">
     <span class="avatar" aria-hidden="true">{(store.workspace?.name ?? "?").slice(0, 1).toUpperCase()}</span>
     <div class="ws-text">
@@ -90,7 +152,7 @@
   </div>
 
   <div class="head">
-    <span>Collections <span class="total">{total}</span></span>
+    <span>{t("Collections")}</span>
     <div class="actions">
       <button class="icon" title={t("Nova requisição")} onclick={() => store.createRequestIn("")} data-testid="tree-new-request"><Icon name="file-plus" size={16} /></button>
       <button class="icon" title={t("Nova pasta")} onclick={() => store.newFolderIn("")} data-testid="tree-new-folder"><Icon name="folder-plus" size={16} /></button>
@@ -102,7 +164,6 @@
     <label class="filter">
       <Icon name="search" size={14} />
       <input
-        bind:this={filterEl}
         bind:value={store.treeFilter}
         placeholder={t("Filtrar")}
         spellcheck="false"
@@ -150,7 +211,7 @@
         <Icon name="feather" size={28} />
         <p>{t("Nenhuma requisição ainda.")}</p>
         <button class="btn primary" onclick={() => store.createRequestIn("")}><Icon name="file-plus" size={15} />{t("Nova requisição")}</button>
-        <button class="btn ghost" onclick={() => (store.view = "settings")}><Icon name="import" size={15} />{t("Importar do Postman")}</button>
+        <button class="btn ghost" onclick={() => settingsWin.show("import")}><Icon name="import" size={15} />{t("Importar do Postman")}</button>
       </div>
     {/if}
   </nav>
@@ -178,22 +239,122 @@
       {/if}
     </div>
   {/if}
+
+  <!-- Separador focável (setas mudam a largura): é um widget, apesar do aviso. -->
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+  <div
+    class="resize"
+    role="separator"
+    aria-orientation="vertical"
+    aria-label={t("Largura da lateral")}
+    aria-valuenow={ui.side}
+    aria-valuemin={180}
+    aria-valuemax={480}
+    tabindex="0"
+    onpointerdown={startResize}
+    ondblclick={() => ui.setSide(230)}
+    onkeydown={resizeKey}
+  ></div>
 </aside>
 
 <style>
   .sidebar {
+    position: relative;
     display: flex;
     flex-direction: column;
     min-height: 0;
+    min-width: 0;
     background: var(--bg);
     border-right: 1px solid var(--border);
+  }
+
+  .views {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .view-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: var(--row-h);
+    margin: 0 6px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: var(--radius);
+    background: none;
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+  }
+
+  .view-row :global(svg) {
+    flex: none;
+    color: var(--muted);
+  }
+
+  .view-row:hover {
+    background: var(--btn);
+  }
+
+  .view-row.active {
+    background: var(--selection-bg);
+    color: var(--selection-fg);
+  }
+
+  .view-row.active :global(svg) {
+    color: inherit;
+  }
+
+  .v-label {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .v-count {
+    color: var(--muted);
+  }
+
+  .view-row.active .v-count {
+    color: inherit;
+    opacity: 0.8;
+  }
+
+  .live {
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--ok);
+  }
+
+  .resize {
+    position: absolute;
+    right: -3px;
+    top: 0;
+    bottom: 0;
+    width: 6px;
+    cursor: col-resize;
+    z-index: 3;
+  }
+
+  .resize:hover,
+  .resize:focus-visible {
+    outline: none;
+    background: color-mix(in srgb, var(--accent) 40%, transparent);
   }
 
   .ws {
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 12px 8px 10px 12px;
+    padding: 10px 8px 8px 12px;
   }
 
   .avatar {
@@ -245,9 +406,9 @@
     height: var(--control-h);
     padding: 0 8px 0 30px;
     margin-left: -26px;
-    border: 1px solid var(--border);
+    border: 1px solid var(--btn-border, transparent);
     border-radius: var(--radius);
-    background: var(--surface-2);
+    background: var(--btn);
     font-weight: 600;
   }
 
@@ -268,22 +429,11 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 8px 8px 4px 14px;
+    padding: 6px 8px 4px 14px;
     border-top: 1px solid var(--border);
-    font-size: 11px;
+    font-size: 13px;
     font-weight: 600;
-    color: var(--muted);
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-  }
-
-  .total {
-    margin-left: 4px;
-    padding: 0 6px;
-    border-radius: 8px;
-    background: var(--surface-2);
-    color: var(--faint);
-    font-size: 10.5px;
+    color: var(--text);
   }
 
   .actions {
@@ -297,16 +447,19 @@
     gap: 6px;
     margin: 2px 8px 6px 12px;
     padding: 0 8px;
-    height: 28px;
-    border: 1px solid var(--border);
+    height: var(--control-h);
+    border: 1px solid var(--field-border, transparent);
     border-radius: var(--radius);
-    background: var(--surface);
+    background: var(--field);
     color: var(--faint);
+  }
+
+  .filter:hover {
+    border-color: var(--border-strong);
   }
 
   .filter:focus-within {
     border-color: var(--accent);
-    box-shadow: 0 0 0 3px var(--accent-soft);
   }
 
   .filter input {

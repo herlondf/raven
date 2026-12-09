@@ -350,7 +350,7 @@
     height: 20px;
     border-radius: 5px;
     font-size: 11px;
-    font-weight: 700;
+    font-weight: 600;
   }
 
   .tag.a {
@@ -364,7 +364,7 @@
   }
 
   .status {
-    font-weight: 700;
+    font-weight: 600;
   }
 
   .err-inline {
@@ -377,7 +377,7 @@
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    font-weight: 700;
+    font-weight: 600;
     font-variant-numeric: tabular-nums;
   }
 
@@ -444,7 +444,7 @@
 
   .ln .sign {
     text-align: center;
-    font-weight: 700;
+    font-weight: 600;
   }
 
   .ln .t {

@@ -34,15 +34,16 @@
   --space-xl: 20px;
   --radius: 6px;
   --radius-large: 10px;
-  --control-h: 32px;
-  --row-h: 28px;
+  --control-h: 24px;
+  --row-h: 26px;
 
   --font: "Inter", system-ui, "Segoe UI", sans-serif;
   --mono: "JetBrains Mono", ui-monospace, "Cascadia Code", Consolas, monospace;
 
   font-family: var(--font);
-  font-size: 13.5px;
+  font-size: 13px;
   line-height: 1.45;
+  accent-color: var(--accent);
   color: var(--text);
   background: var(--bg);
   -webkit-font-smoothing: antialiased;
@@ -50,32 +51,32 @@
 }
 
 :root[data-density="compact"] {
-  --control-h: 28px;
-  --row-h: 24px;
+  --control-h: 20px;
+  --row-h: 22px;
 }
 
 :root,
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #111014;
-  --surface: #17161b;
-  --surface-2: #201e25;
-  --surface-3: #2a2731;
-  --border: #2a2830;
-  --border-strong: #3a3742;
-  --text: #ebe8ee;
-  --muted: #9690a0;
-  --faint: #6a6573;
+  --bg: #1e1f23;
+  --surface: #1e1f23;
+  --surface-2: #26272c;
+  --surface-3: #2e3036;
+  --border: #2e3035;
+  --border-strong: #3a3c43;
+  --text: #dadce0;
+  --muted: #8c9098;
+  --faint: #6c7078;
   --accent: #d23545;
-  --accent-hover: #e04453;
+  --accent-hover: #d9505e;
   --accent-text: #ffffff;
-  --accent-soft: rgba(210, 53, 69, 0.18);
-  --accent-fg: #ff7b88;
-  --danger: #ff5c6c;
-  --warn: #f0b24a;
-  --shadow: 0 12px 40px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.35);
+  --accent-soft: rgba(210, 53, 69, 0.16);
+  --accent-fg: #e0727d;
+  --danger: #f06a60;
+  --warn: #e8a83e;
+  --shadow: 0 8px 28px rgba(0, 0, 0, 0.43);
 
-  --get: #5fd38a;
+  --get: #4cc38a;
   --post: #f0a24a;
   --put: #6cb6ff;
   --patch: #b18cff;
@@ -84,41 +85,56 @@
   --ws: #4fd1c5;
   --sse: #f0a35e;
 
-  --ok: #5fd38a;
+  --ok: #4cc38a;
   --redirect: #6cb6ff;
   --client-error: #f0a24a;
   --server-error: #ff6b7a;
 
-  --rail: #0d0c10;
+  --rail: #161619;
   --selection: rgba(210, 53, 69, 0.32);
   --syn-keyword: #ff7b9c;
   --syn-string: #9fe0a5;
   --syn-number: #f5b871;
   --syn-property: #8cc4ff;
   --syn-function: #c3a3ff;
+  --accent-active: #b92f3d;
+  --danger-fill: #d04545;
+  --shadow-popup: 0 4px 14px rgba(0, 0, 0, 0.32);
+  --window: #26272c;
+  --field: #16171a;
+  --field-border: transparent;
+  --faint-bg: #24252a;
+  --btn: #2e3036;
+  --btn-hover: #383b42;
+  --btn-active: #43464e;
+  --btn-border: transparent;
+  --selection-bg: #561c23;
+  --selection-fg: #f7dbde;
+  --scroll: #3a3d44;
+  --scroll-hover: #46494f;
 }
 
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg: #f4f2f3;
-  --surface: #ffffff;
-  --surface-2: #f1eef0;
-  --surface-3: #e7e2e6;
-  --border: #e3dee2;
-  --border-strong: #cfc8ce;
-  --text: #1c1a1f;
-  --muted: #6a6470;
-  --faint: #9a94a0;
-  --accent: #a61e2e;
-  --accent-hover: #b82536;
+  --bg: #f7f7f8;
+  --surface: #f7f7f8;
+  --surface-2: #f0f0f2;
+  --surface-3: #e6e6ea;
+  --border: #e3e3e7;
+  --border-strong: #d6d6dc;
+  --text: #222429;
+  --muted: #6c7078;
+  --faint: #9a9ea6;
+  --accent: #bd303e;
+  --accent-hover: #c74d59;
   --accent-text: #ffffff;
-  --accent-soft: rgba(166, 30, 46, 0.1);
-  --accent-fg: #a61e2e;
-  --danger: #c4232f;
-  --warn: #a86a00;
-  --shadow: 0 12px 40px rgba(30, 20, 30, 0.16), 0 2px 8px rgba(30, 20, 30, 0.08);
+  --accent-soft: rgba(189, 48, 62, 0.1);
+  --accent-fg: #a12935;
+  --danger: #c63030;
+  --warn: #b06a00;
+  --shadow: 0 8px 28px rgba(0, 0, 0, 0.16);
 
-  --get: #1f8a46;
+  --get: #1a7f37;
   --post: #b35c00;
   --put: #1764b0;
   --patch: #6f42d8;
@@ -127,39 +143,54 @@
   --ws: #0f8a80;
   --sse: #b5651d;
 
-  --ok: #1f8a46;
+  --ok: #1a7f37;
   --redirect: #1764b0;
   --client-error: #b35c00;
   --server-error: #c4232f;
 
-  --rail: #ebe7ea;
+  --rail: #e9e9ea;
   --selection: rgba(166, 30, 46, 0.18);
   --syn-keyword: #b0224a;
   --syn-string: #1f7a3f;
   --syn-number: #a35400;
   --syn-property: #1764b0;
   --syn-function: #6f42d8;
+  --accent-active: #a62a37;
+  --danger-fill: #c63030;
+  --shadow-popup: 0 4px 14px rgba(0, 0, 0, 0.12);
+  --window: #ffffff;
+  --field: #ffffff;
+  --field-border: #dadadf;
+  --faint-bg: #f0f0f2;
+  --btn: #ececef;
+  --btn-hover: #e2e2e6;
+  --btn-active: #d6d6db;
+  --btn-border: #dadadf;
+  --selection-bg: #f2d6d8;
+  --selection-fg: #55161c;
+  --scroll: #c9c9cf;
+  --scroll-hover: #b5b5bc;
 }
 
 :root[data-theme="contrast"] {
   color-scheme: dark;
   --bg: #000000;
   --surface: #000000;
-  --surface-2: #111111;
-  --surface-3: #262626;
-  --border: #8a8a8a;
-  --border-strong: #c8c8c8;
+  --surface-2: #0c0c0c;
+  --surface-3: #1a1a1a;
+  --border: #808080;
+  --border-strong: #ffffff;
   --text: #ffffff;
-  --muted: #d6d6d6;
+  --muted: #c8c8c8;
   --faint: #b0b0b0;
-  --accent: #ff4d5e;
-  --accent-hover: #ff6676;
-  --accent-text: #000000;
+  --accent: #d95361;
+  --accent-hover: #df6b77;
+  --accent-text: #ffffff;
   --accent-soft: rgba(255, 77, 94, 0.3);
-  --accent-fg: #ff8a96;
-  --danger: #ff6b78;
-  --warn: #ffc857;
-  --shadow: 0 0 0 1px #ffffff;
+  --accent-fg: #e898a0;
+  --danger: #ff7070;
+  --warn: #ffcc4d;
+  --shadow: none;
 
   --get: #7dffa8;
   --post: #ffc069;
@@ -180,10 +211,25 @@
   --syn-number: #ffd08a;
   --syn-property: #a8d8ff;
   --syn-function: #dcc6ff;
+  --accent-active: #c04a57;
+  --danger-fill: #d04545;
+  --shadow-popup: none;
+  --window: #0c0c0c;
+  --field: #000000;
+  --field-border: #b0b0b0;
+  --faint-bg: #141414;
+  --btn: #1a1a1a;
+  --btn-hover: #333333;
+  --btn-active: #4a4a4a;
+  --btn-border: #b0b0b0;
+  --selection-bg: #772e35;
+  --selection-fg: #ffffff;
+  --scroll: #808080;
+  --scroll-hover: #b0b0b0;
 }
 
 :root[data-theme="contrast"] :focus-visible {
-  outline-width: 3px;
+  outline-width: 2px;
 }
 
 * {
@@ -210,26 +256,33 @@ button {
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline: 1px solid var(--selection-fg);
+  outline-offset: 0;
 }
 
 .btn {
   height: var(--control-h);
-  padding: 0 12px;
+  min-height: var(--control-h);
+  padding: 0 9px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--btn-border);
   border-radius: var(--radius);
-  background: var(--surface-2);
+  background: var(--btn);
   white-space: nowrap;
-  transition: background 0.12s, border-color 0.12s, filter 0.12s;
+  transition: background 0.12s, border-color 0.12s;
 }
 
 .btn:hover:not(:disabled) {
-  background: var(--surface-3);
+  background: var(--btn-hover);
+  border-color: var(--border-strong);
+}
+
+.btn:active:not(:disabled) {
+  background: var(--btn-active);
+  border-color: var(--accent);
 }
 
 .btn:disabled {
@@ -240,28 +293,34 @@ button {
 /* Ação principal: carmim. */
 .btn.primary {
   background: var(--accent);
-  border-color: var(--accent);
+  border-color: transparent;
   color: var(--accent-text);
   font-weight: 600;
 }
 
 .btn.primary:hover:not(:disabled) {
   background: var(--accent-hover);
-  border-color: var(--accent-hover);
+  border-color: transparent;
 }
 
-/* Ação destrutiva. */
+.btn.primary:active:not(:disabled) {
+  background: var(--accent-active);
+}
+
+/* Ação destrutiva: cheia, como no Spider. */
 .btn.danger {
-  color: var(--danger);
-  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
-  background: transparent;
+  background: var(--danger-fill);
+  border-color: transparent;
+  color: #fff;
+  font-weight: 600;
 }
 
 .btn.danger:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--danger) 14%, transparent);
+  background: color-mix(in srgb, var(--danger-fill) 88%, #fff);
+  border-color: transparent;
 }
 
-/* Discreto, sem borda. */
+/* Discreto: sem fundo até o hover. */
 .btn.ghost {
   border-color: transparent;
   background: transparent;
@@ -270,17 +329,24 @@ button {
 
 .btn.ghost:hover:not(:disabled) {
   color: var(--text);
-  background: var(--surface-2);
+  background: var(--btn);
+  border-color: transparent;
+}
+
+/* Botões de diálogo e rodapés. */
+.btn.wide {
+  min-width: 76px;
 }
 
 .field {
   height: var(--control-h);
-  padding: 0 10px;
-  border: 1px solid var(--border);
+  min-height: var(--control-h);
+  padding: 0 8px;
+  border: 1px solid var(--field-border);
   border-radius: var(--radius);
-  background: var(--surface-2);
+  background: var(--field);
   min-width: 0;
-  transition: border-color 0.12s, box-shadow 0.12s;
+  transition: border-color 0.12s;
 }
 
 .field:hover {
@@ -290,19 +356,18 @@ button {
 .field:focus {
   outline: none;
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
 select.field {
-  padding-right: 6px;
+  padding: 0 4px 0 8px;
+  line-height: 1.2;
 }
 
 kbd {
   font-family: var(--mono);
-  font-size: 11px;
-  padding: 1px 5px;
-  border: 1px solid var(--border-strong);
-  border-bottom-width: 2px;
+  font-size: 11.5px;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
   border-radius: 4px;
   background: var(--surface-2);
   color: var(--muted);
@@ -310,25 +375,25 @@ kbd {
 
 /* Cartão: grupo de conteúdo em outra tonalidade. */
 .card {
-  background: var(--surface-2);
+  background: var(--faint-bg);
   border: 1px solid var(--border);
   border-radius: var(--radius-large);
 }
 
 ::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+  width: 8px;
+  height: 8px;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--surface-3);
+  background: var(--scroll);
   border: 2px solid transparent;
   background-clip: padding-box;
   border-radius: 6px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--border-strong);
+  background: var(--scroll-hover);
   background-clip: padding-box;
 }
 
@@ -462,28 +527,31 @@ kbd {
   color: var(--danger);
 }
 
+/* Escolhas lado a lado: chips independentes; o escolhido usa a cor de seleção. */
 .segmented {
   display: inline-flex;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  overflow: hidden;
+  flex-wrap: wrap;
+  gap: 4px;
 }
 
 .segmented button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   border: 0;
-  background: var(--surface);
-  padding: 5px 12px;
-  color: var(--muted);
+  border-radius: var(--radius);
+  background: transparent;
+  padding: 3px 9px;
+  color: var(--text);
 }
 
-.segmented button + button {
-  border-left: 1px solid var(--border);
+.segmented button:hover {
+  background: var(--btn);
 }
 
 .segmented button[aria-checked="true"] {
-  background: var(--surface-2);
-  color: var(--text);
-  font-weight: 600;
+  background: var(--selection-bg);
+  color: var(--selection-fg);
 }
 
 .pill {
@@ -562,7 +630,7 @@ kbd {
 .tbl .method {
   font-family: var(--mono);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 600;
   width: 60px;
 }
 

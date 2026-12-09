@@ -117,11 +117,17 @@ export interface Toast {
   kind: "info" | "ok" | "error";
   text: string;
   action?: { label: string; run: () => void };
+  /** Sumindo (fade de 0,4 s antes de sair da lista). */
+  leaving?: boolean;
+  /** Sobe a cada repetição da mesma mensagem (o aviso pisca de novo). */
+  bump?: number;
 }
 
 export interface Dialog {
   kind: "prompt" | "confirm";
   title: string;
+  /** Linha discreta abaixo do título (opcional). */
+  detail?: string;
   value: string;
   okLabel: string;
   danger: boolean;
@@ -137,6 +143,10 @@ export interface RunState {
 }
 
 let seq = 0;
+const TOAST_MS = 4500;
+const TOAST_FADE_MS = 400;
+const TOAST_MAX = 5;
+const toastTimers = new Map<number, ReturnType<typeof setTimeout>>();
 const newId = () => `t${++seq}`;
 
 export function toRequest(t: Tab): Request {
@@ -378,15 +388,21 @@ class Store {
   }
 
   /** Pede um texto. `null` = cancelou. */
-  ask(title: string, value = "", okLabel = "OK"): Promise<string | null> {
+  ask(title: string, value = "", okLabel = "OK", detail?: string): Promise<string | null> {
     return new Promise((resolve) => {
-      this.dialog = { kind: "prompt", title, value, okLabel, danger: false, resolve };
+      this.dialog = { kind: "prompt", title, detail, value, okLabel, danger: false, resolve };
     });
   }
 
-  async confirm(title: string, okLabel = t("Confirmar"), danger = true): Promise<boolean> {
+  /**
+   * Pede confirmação. Por padrão é destrutiva, com o botão "Sim, fazer": aí
+   * Enter não confirma (só o clique ou Tab até o botão). `detail` é a linha
+   * discreta sob o título.
+   */
+  async confirm(title: string, okLabel?: string, danger = true, detail?: string): Promise<boolean> {
+    const label = okLabel ?? (danger ? t("Sim, fazer") : t("Confirmar"));
     const r = await new Promise<string | null>((resolve) => {
-      this.dialog = { kind: "confirm", title, value: "", okLabel, danger, resolve };
+      this.dialog = { kind: "confirm", title, detail, value: "", okLabel: label, danger, resolve };
     });
     return r !== null;
   }
@@ -397,10 +413,52 @@ class Store {
     d?.resolve(value);
   }
 
+  /**
+   * Aviso no canto. Erros ficam até fechar; os outros somem em 4,5 s (o mouse
+   * em cima segura). A mesma mensagem reinicia o aviso que já está na tela em
+   * vez de empilhar, e ficam no máximo 5 (sai o mais antigo que não é erro).
+   * A primeira linha do texto é o título; as seguintes viram o detalhe.
+   */
   toast(kind: Toast["kind"], text: string, action?: Toast["action"]) {
+    const body = kind === "error" ? tError(text) : text;
+    const same = this.toasts.find((x) => x.kind === kind && x.text === body);
+    if (same) {
+      same.leaving = false;
+      same.bump = (same.bump ?? 0) + 1;
+      if (action) same.action = action;
+      this.armToast(same.id);
+      return;
+    }
     const id = ++seq;
-    this.toasts.push({ id, kind, text: kind === "error" ? tError(text) : text, action });
-    setTimeout(() => this.dismiss(id), kind === "error" || action ? 9000 : 4000);
+    this.toasts.push({ id, kind, text: body, action });
+    while (this.toasts.length > TOAST_MAX) {
+      const old = this.toasts.find((x) => x.kind !== "error") ?? this.toasts[0];
+      this.dropToast(old.id);
+    }
+    this.armToast(id);
+  }
+
+  /** (Re)começa a contagem para sumir. Erros não somem sozinhos. */
+  armToast(id: number) {
+    this.holdToast(id);
+    const x = this.toasts.find((x) => x.id === id);
+    if (!x || x.kind === "error") return;
+    toastTimers.set(id, setTimeout(() => this.dismiss(id), TOAST_MS));
+  }
+
+  /** Segura o aviso (mouse em cima): para a contagem e cancela o fade. */
+  holdToast(id: number) {
+    clearTimeout(toastTimers.get(id));
+    toastTimers.delete(id);
+    const x = this.toasts.find((x) => x.id === id);
+    if (x?.leaving) x.leaving = false;
+  }
+
+  /** Tira da lista na hora, sem fade. */
+  private dropToast(id: number) {
+    clearTimeout(toastTimers.get(id));
+    toastTimers.delete(id);
+    this.toasts = this.toasts.filter((x) => x.id !== id);
   }
 
   /** Menu de contexto na posição do evento (ou embaixo do elemento, pelo teclado). */
@@ -420,8 +478,19 @@ class Store {
     this.menu = { x, y, items };
   }
 
+  /** Fecha o aviso com fade de 0,4 s. */
   dismiss(id: number) {
-    this.toasts = this.toasts.filter((t) => t.id !== id);
+    const x = this.toasts.find((x) => x.id === id);
+    if (!x || x.leaving) return;
+    clearTimeout(toastTimers.get(id));
+    x.leaving = true;
+    toastTimers.set(
+      id,
+      setTimeout(() => {
+        // Se voltou a ser segurado durante o fade (mouse ou repetição), fica.
+        if (this.toasts.find((y) => y.id === id)?.leaving) this.dropToast(id);
+      }, TOAST_FADE_MS),
+    );
   }
 
   /** Roda uma ação e mostra o erro, se houver. */

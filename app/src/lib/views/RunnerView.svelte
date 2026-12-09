@@ -272,7 +272,7 @@
   }
 
   .verdict {
-    font-weight: 700;
+    font-weight: 600;
     color: var(--ok);
     font-size: 16px;
   }
@@ -312,7 +312,7 @@
   }
 
   .mark {
-    font-weight: 700;
+    font-weight: 600;
     color: var(--ok);
   }
 
@@ -323,7 +323,7 @@
   .method {
     font-family: var(--mono);
     font-size: 11px;
-    font-weight: 700;
+    font-weight: 600;
   }
 
   .status,

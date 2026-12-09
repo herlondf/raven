@@ -4,6 +4,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { api } from "./api";
 import { t } from "./i18n.svelte";
+import { ui } from "./ui.svelte";
 import type { AiSettings, AssistantAttach, AssistantEvent, Suggestion } from "./types";
 
 export type CardState = "waiting" | "running" | "done" | "failed" | "declined";
@@ -29,10 +30,14 @@ export type Item =
 
 const KEY = "raven.assistant";
 const DISMISSED = "raven.suggestions.off";
+const MIN_WIDTH = 280;
 
 class Assistant {
   open = $state(false);
-  width = $state(380);
+  /** Largura escolhida arrastando a divisória; null = automática. */
+  private custom = $state<number | null>(null);
+  /** Largura da janela em px de layout (o zoom do app divide). */
+  private vw = $state(typeof window !== "undefined" ? window.innerWidth : 1200);
   items = $state<Item[]>([]);
   busy = $state(false);
   settings = $state<AiSettings | null>(null);
@@ -66,14 +71,29 @@ class Assistant {
     try {
       const s = JSON.parse(localStorage.getItem(KEY) ?? "{}");
       this.open = !!s.open;
-      if (typeof s.width === "number") this.width = Math.min(720, Math.max(300, s.width));
+      // 380 era a largura fixa antiga, gravada sempre: vale como "automática".
+      if (typeof s.width === "number" && s.width !== 380) this.custom = Math.max(MIN_WIDTH, s.width);
     } catch {
       /* primeira vez */
     }
+    if (typeof window !== "undefined") window.addEventListener("resize", () => (this.vw = window.innerWidth));
+  }
+
+  /**
+   * Largura do painel em px. Sem escolha do usuário, segue o Spider: 30% da
+   * janela, entre 280 e 360. Arrastando, vale o que o usuário puxou (mínimo 280).
+   */
+  get width(): number {
+    if (this.custom !== null) return this.custom;
+    return Math.round(Math.min(360, Math.max(MIN_WIDTH, (this.vw / (ui.zoom || 1)) * 0.3)));
+  }
+
+  set width(v: number) {
+    this.custom = Math.max(MIN_WIDTH, Math.round(v));
   }
 
   persist() {
-    localStorage.setItem(KEY, JSON.stringify({ open: this.open, width: this.width }));
+    localStorage.setItem(KEY, JSON.stringify(this.custom === null ? { open: this.open } : { open: this.open, width: this.custom }));
   }
 
   async init() {
@@ -153,7 +173,7 @@ class Assistant {
     try {
       await api.assistantUndo(id);
       if (card) card.undo = false;
-      this.items.push({ kind: "notice", text: t("Desfeito: os arquivos voltaram a como estavam antes de \"{acao}\".", { acao: card?.label ?? "" }) });
+      this.items.push({ kind: "notice", text: t("Desfeito: os arquivos voltaram a como estavam antes de \"{acao}\".", { acao: card ? toolLabel(card.label) : "" }) });
     } catch (e) {
       this.items.push({ kind: "error", text: String(e) });
     }
@@ -227,3 +247,12 @@ function loadOff(): string[] {
 }
 
 export const assistant = new Assistant();
+
+/**
+ * Rótulo de ferramenta no idioma da tela. O núcleo manda "Título · alvo" com o
+ * título em português (tools.rs); só o título é traduzido, o alvo fica como veio.
+ */
+export function toolLabel(label: string): string {
+  const i = label.indexOf(" · ");
+  return i < 0 ? t(label) : t(label.slice(0, i)) + label.slice(i);
+}

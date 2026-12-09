@@ -1,10 +1,11 @@
 <script lang="ts">
   // Painel lateral do assistente: conversa, ações com confirmação e desfazer.
   import { tick } from "svelte";
-  import { assistant, type Item } from "$lib/assistant.svelte";
+  import { assistant, toolLabel, type Item } from "$lib/assistant.svelte";
   import { store, toRequest } from "$lib/store.svelte";
   import { t, tn } from "$lib/i18n.svelte";
   import Icon from "./Icon.svelte";
+  import Spinner from "./Spinner.svelte";
   import Markdown from "./Markdown.svelte";
   import type { AssistantAttach, Suggestion } from "$lib/types";
 
@@ -15,6 +16,8 @@
   let open = $state<Record<string, boolean>>({});
 
   const s = $derived(assistant.settings);
+  /** Dados ficam neste computador (verde) ou vão para fora (amarelo). */
+  const local = $derived(s?.provider === "local");
   const tab = $derived(store.activeTab);
   const destination = $derived.by(() => {
     if (!s) return "";
@@ -94,7 +97,8 @@
     const startX = e.clientX;
     const startW = assistant.width;
     const move = (ev: PointerEvent) => {
-      assistant.width = Math.min(720, Math.max(300, startW + (startX - ev.clientX)));
+      // Sem máximo, como no Spider; o mínimo (280) fica no assistant.
+      assistant.width = startW + (startX - ev.clientX);
     };
     const up = () => {
       window.removeEventListener("pointermove", move);
@@ -164,16 +168,20 @@
 
   <header>
     <Icon name="robot" size={16} />
-    <strong>{t("Assistente")}</strong>
-    {#if assistant.ready}<span class="badge" title={t("Para onde vão os dados")}>{destination}</span>{/if}
+    <strong class="title">{t("Assistente")}</strong>
+    {#if assistant.ready}
+      <span class="badge" class:local title={t("Para onde vão os dados")}>
+        <Icon name={local ? "lock" : "cloud-arrow"} size={11} /><span>{destination}</span>
+      </span>
+    {/if}
     <span class="spacer"></span>
-    <button class="icon" onclick={() => assistant.reset()} title={t("Nova conversa")} aria-label={t("Nova conversa")} data-testid="assistant-new"><Icon name="plus" size={15} /></button>
-    <button class="icon" onclick={() => assistant.toggle(false)} title={t("Fechar (Ctrl+Shift+I)")} aria-label={t("Fechar")}><Icon name="x" size={15} /></button>
+    <button class="icon" onclick={() => assistant.reset()} title={t("Nova conversa")} aria-label={t("Nova conversa")} data-testid="assistant-new"><Icon name="plus" size={14} /></button>
+    <button class="icon" onclick={() => assistant.toggle(false)} title={t("Fechar (Ctrl+Shift+I)")} aria-label={t("Fechar")}><Icon name="x" size={14} /></button>
   </header>
 
   {#if !assistant.ready}
     <div class="off" data-testid="assistant-off">
-      <Icon name="sparkle" size={22} />
+      <Icon name="sparkle" size={28} />
       <h3>{t("A IA está desligada")}</h3>
       <p>{t("Ligue nos Ajustes e escolha um provedor: Anthropic, OpenAI, Gemini, um modelo local (Ollama) ou uma CLI como o Claude Code. Nada é enviado antes disso.")}</p>
       <button class="btn primary" onclick={settings} data-testid="assistant-setup">{t("Configurar a IA")}</button>
@@ -189,17 +197,20 @@
           <div class="card-head"><Icon name="lightbulb" size={14} /><span>{suggestionText(sug)}</span></div>
           <div class="actions">
             <button class="btn primary" onclick={() => { assistant.dismiss(sug.key, false); send(prompt); }} data-testid="suggestion-{sug.kind}">{action}</button>
-            <button class="btn ghost" onclick={() => assistant.dismiss(sug.key, false)}>{t("Agora não")}</button>
+            <button class="btn" onclick={() => assistant.dismiss(sug.key, false)}>{t("Agora não")}</button>
             <button class="btn ghost" onclick={() => assistant.dismiss(sug.key, true)}>{t("Não perguntar de novo")}</button>
           </div>
         </div>
       {/each}
       {#if assistant.items.length === 0}
         <div class="intro">
+          <Icon name="robot" size={28} />
           <p>{t("Pergunte sobre suas APIs ou peça para criar, testar e documentar requisições. Antes de mudar qualquer coisa ele pede o seu OK, e dá para desfazer.")}</p>
-          {#each EXAMPLES as ex (ex)}
-            <button class="example" onclick={() => send(t(ex))}><Icon name="lightbulb" size={13} />{t(ex)}</button>
-          {/each}
+          <div class="examples">
+            {#each EXAMPLES as ex (ex)}
+              <button class="example" onclick={() => send(t(ex))}><Icon name="lightbulb" size={13} /><span>{t(ex)}</span></button>
+            {/each}
+          </div>
         </div>
       {/if}
 
@@ -214,8 +225,8 @@
         {:else if item.kind === "tool"}
           <div class="tool" class:err={item.status === "error"}>
             <button class="tool-head" onclick={() => (open[item.id] = !open[item.id])} aria-expanded={!!open[item.id]}>
-              {#if item.status === "running"}<span class="spin"></span>{:else if item.status === "ok"}<Icon name="check" size={12} />{:else}<Icon name="warning" size={12} />{/if}
-              <span class="mono">{item.label}</span>
+              {#if item.status === "running"}<Spinner size={12} />{:else if item.status === "ok"}<Icon name="check" size={12} />{:else}<Icon name="warning" size={12} />{/if}
+              <span class="mono">{toolLabel(item.label)}</span>
               <Icon name={open[item.id] ? "caret-down" : "caret-right"} size={11} />
             </button>
             {#if open[item.id] && item.output}<pre>{item.output}</pre>{/if}
@@ -223,10 +234,11 @@
         {:else if item.kind === "card"}
           <div class="card state-{item.state}" class:danger={item.danger} data-testid="assistant-card">
             <div class="card-head">
-              {#if item.danger}<Icon name="warning" size={14} />{:else}<Icon name="wand" size={14} />{/if}
+              {#if item.danger}<Icon name="warning" size={14} />{/if}
               <strong>{cardTitle(item)}</strong>
             </div>
-            <p class="what mono">{item.label}</p>
+            {#if item.reason && item.state === "waiting"}<div class="reason"><Markdown text={item.reason} /></div>{/if}
+            <div class="what mono">{toolLabel(item.label)}</div>
             {#if item.danger && item.state === "waiting"}<p class="warn">{t("Apaga ou sobrescreve dados.")}</p>{/if}
             <button class="link" onclick={() => (open[item.id] = !open[item.id])}>{open[item.id] ? t("Esconder detalhes") : t("Ver detalhes")}</button>
             {#if open[item.id]}<pre>{json(item.args)}</pre>{/if}
@@ -234,11 +246,11 @@
             {#if item.state === "waiting"}
               <p class="note">{t("Antes, o Raven guarda um ponto para desfazer.")}</p>
               <div class="actions">
-                <button class="btn primary" onclick={() => assistant.decide(item.id, true)} data-testid="assistant-approve">{t("Fazer")}</button>
-                <button class="btn" onclick={() => assistant.decide(item.id, false)} data-testid="assistant-decline">{t("Não")}</button>
+                <button class="btn wide" class:primary={!item.danger} class:danger={item.danger} onclick={() => assistant.decide(item.id, true)} data-testid="assistant-approve"><Icon name="play" size={12} />{t("Executar")}</button>
+                <button class="btn wide" onclick={() => assistant.decide(item.id, false)} data-testid="assistant-decline">{t("Recusar")}</button>
               </div>
             {:else if item.state === "done" && item.undo}
-              <div class="actions"><button class="btn ghost" onclick={() => assistant.undo(item.id)} data-testid="assistant-undo"><Icon name="undo" size={13} />{t("Desfazer")}</button></div>
+              <div class="actions"><button class="btn" onclick={() => assistant.undo(item.id)} data-testid="assistant-undo"><Icon name="undo" size={13} />{t("Desfazer")}</button></div>
             {/if}
           </div>
         {:else if item.kind === "notice"}
@@ -247,21 +259,22 @@
           <p class="error" role="alert"><Icon name="warning" size={13} />{item.text}</p>
         {/if}
       {/each}
-      {#if assistant.busy && assistant.items.at(-1)?.kind !== "assistant"}<p class="working"><span class="spin"></span>{t("Pensando…")}</p>{/if}
+      {#if assistant.busy && assistant.items.at(-1)?.kind !== "assistant"}<p class="working"><Spinner size={12} />{t("Pensando…")}</p>{/if}
     </div>
 
     <div class="compose">
       {#if tab}
         <button class="chip" class:on={assistant.attachRequest} onclick={() => (assistant.attachRequest = !assistant.attachRequest)} aria-pressed={assistant.attachRequest} title={t("Mandar junto a requisição aberta")} data-testid="assistant-attach">
-          <Icon name="paperclip" size={12} />{tab.name}{#if tab.outcome} + {t("resposta")}{/if}
+          <Icon name="paperclip" size={12} /><span class="chip-text">{tab.name}{#if tab.outcome}{" + "}{t("resposta")}{/if}</span>
         </button>
       {/if}
-      <div class="box">
-        <textarea bind:this={input} bind:value={text} onkeydown={onKey} rows="2" placeholder={t("Pergunte ou peça algo… (Enter envia)")} data-testid="assistant-input"></textarea>
+      <textarea bind:this={input} bind:value={text} onkeydown={onKey} rows="2" placeholder={t("Pergunte sobre suas APIs…")} data-testid="assistant-input"></textarea>
+      <div class="send-row">
+        <span class="keys-hint">{t("Enter envia, Shift+Enter quebra a linha")}</span>
         {#if assistant.busy}
-          <button class="btn" onclick={() => assistant.cancel()} title={t("Parar")} data-testid="assistant-stop"><Icon name="stop" size={14} /></button>
+          <button class="btn danger" onclick={() => assistant.cancel()} data-testid="assistant-stop"><Icon name="x" size={12} />{t("Parar")}</button>
         {:else}
-          <button class="btn primary" onclick={() => send()} disabled={!text.trim()} title={t("Enviar")} data-testid="assistant-send"><Icon name="send" size={14} /></button>
+          <button class="btn primary" onclick={() => send()} disabled={!text.trim()} data-testid="assistant-send"><span class="glyph" aria-hidden="true">↑</span>{t("Enviar")}</button>
         {/if}
       </div>
     </div>
@@ -296,20 +309,42 @@
   header {
     display: flex;
     align-items: center;
-    gap: 8px;
-    height: 44px;
-    padding: 0 8px 0 12px;
+    gap: 6px;
+    height: 36px;
+    padding: 0 6px 0 10px;
     border-bottom: 1px solid var(--border);
     flex: none;
   }
 
+  .title {
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  /* Para onde vão os dados: verde se fica no computador, amarelo se vai para fora. */
   .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
     font-size: 11px;
-    color: var(--muted);
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    padding: 1px 8px;
+    color: var(--warn);
+    background: color-mix(in srgb, var(--warn) 12%, transparent);
+    border-radius: var(--radius);
+    padding: 1px 6px;
     white-space: nowrap;
+  }
+
+  .badge.local {
+    color: var(--ok);
+    background: color-mix(in srgb, var(--ok) 12%, transparent);
+  }
+
+  .badge :global(svg) {
+    flex: none;
+  }
+
+  .badge span {
     overflow: hidden;
     text-overflow: ellipsis;
   }
@@ -318,11 +353,27 @@
     flex: 1;
   }
 
+  header .icon {
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: transparent;
+    color: var(--muted);
+    flex: none;
+  }
+
+  header .icon:hover {
+    background: var(--btn);
+    color: var(--text);
+  }
+
   .off {
-    margin: 24px 16px;
+    margin: auto 16px;
     padding: 20px;
-    border: 1px dashed var(--border);
-    border-radius: var(--radius-large);
     text-align: center;
     color: var(--muted);
     display: flex;
@@ -335,6 +386,7 @@
     margin: 0;
     color: var(--text);
     font-size: 14px;
+    font-weight: 600;
   }
 
   .off p {
@@ -346,7 +398,7 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding: 12px;
+    padding: 10px;
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -362,10 +414,29 @@
     margin: 0;
   }
 
-  .intro p {
+  /* Conversa vazia: robô e texto centralizados, exemplos embaixo. */
+  .intro {
+    margin: auto 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 10px;
     color: var(--muted);
+    padding: 8px 4px;
+  }
+
+  .intro p {
     line-height: 1.5;
-    margin: 0 0 10px;
+    margin: 0;
+  }
+
+  .examples {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    width: 100%;
+    margin-top: 4px;
   }
 
   .example {
@@ -374,24 +445,28 @@
     gap: 8px;
     width: 100%;
     text-align: left;
-    padding: 8px 10px;
-    margin-bottom: 6px;
-    border: 1px solid var(--border);
+    padding: 5px 8px;
+    border: 0;
     border-radius: var(--radius);
-    background: var(--surface);
+    background: var(--faint-bg);
     color: var(--text);
   }
 
-  .example:hover {
-    border-color: var(--accent);
+  .example :global(svg) {
+    color: var(--muted);
+    flex: none;
   }
 
+  .example:hover {
+    background: var(--btn-hover);
+  }
+
+  /* Mensagem do usuário: bloco de largura total, sem balão. */
   .user {
-    align-self: flex-end;
-    max-width: 88%;
-    background: var(--surface-2);
-    border-radius: var(--radius-large);
-    padding: 8px 12px;
+    align-self: stretch;
+    background: var(--faint-bg);
+    border-radius: var(--radius);
+    padding: 6px 8px;
   }
 
   .user p {
@@ -426,6 +501,7 @@
     background: none;
     color: var(--muted);
     padding: 2px 0;
+    text-align: left;
   }
 
   .tool.err .tool-head {
@@ -434,45 +510,23 @@
 
   pre {
     margin: 6px 0 0;
-    padding: 8px;
+    padding: 6px 8px;
     max-height: 240px;
     overflow: auto;
-    background: var(--surface);
-    border: 1px solid var(--border);
+    background: var(--field);
     border-radius: var(--radius);
     font-size: 12px;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
 
+  /* Cartões (pedido de OK e sugestões): fundo discreto, borda fina, sem faixa colorida. */
   .card {
-    border: 1px solid var(--border);
-    border-left: 3px solid var(--accent);
-    border-radius: var(--radius-large);
-    background: var(--surface);
-    padding: 10px 12px;
-  }
-
-  .card.suggestion {
-    border-left-color: var(--warn);
-  }
-
-  .card.suggestion .card-head {
-    align-items: flex-start;
-    line-height: 1.45;
-  }
-
-  .card.suggestion .actions {
-    flex-wrap: wrap;
+    padding: 12px;
   }
 
   .card.danger {
-    border-left-color: var(--danger);
-  }
-
-  .card.state-declined,
-  .card.state-done {
-    border-left-color: var(--border);
+    border: 1.5px solid var(--danger);
   }
 
   .card-head {
@@ -481,12 +535,42 @@
     gap: 6px;
   }
 
+  .card-head strong {
+    font-weight: 600;
+  }
+
   .card.danger .card-head {
     color: var(--danger);
   }
 
+  .card.suggestion .card-head {
+    align-items: flex-start;
+    line-height: 1.45;
+  }
+
+  .card.suggestion .card-head :global(svg) {
+    color: var(--warn);
+    flex: none;
+    margin-top: 2px;
+  }
+
+  .card.suggestion .actions {
+    flex-wrap: wrap;
+  }
+
+  .reason {
+    margin: 6px 0 0;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+
+  /* A ação em si, numa caixa cor de campo. */
   .what {
-    margin: 6px 0 4px;
+    margin: 8px 0 4px;
+    padding: 6px 8px;
+    background: var(--field);
+    border-radius: var(--radius);
+    font-size: 12px;
     overflow-wrap: anywhere;
   }
 
@@ -497,8 +581,8 @@
   }
 
   .note {
-    margin: 8px 0 0;
-    font-size: 12px;
+    margin: 6px 0 0;
+    font-size: 11px;
     color: var(--muted);
   }
 
@@ -506,13 +590,13 @@
     border: 0;
     background: none;
     padding: 0;
-    color: var(--accent);
+    color: var(--accent-fg);
     font-size: 12px;
   }
 
   .actions {
     display: flex;
-    gap: 8px;
+    gap: 6px;
     margin-top: 8px;
   }
 
@@ -532,26 +616,10 @@
     margin: 0;
   }
 
-  .spin {
-    width: 11px;
-    height: 11px;
-    border: 2px solid var(--border);
-    border-top-color: var(--accent);
-    border-radius: 50%;
-    animation: spin 0.8s linear infinite;
-    flex: none;
-  }
-
-  @keyframes spin {
-    to {
-      transform: rotate(360deg);
-    }
-  }
-
   .compose {
     flex: none;
     border-top: 1px solid var(--border);
-    padding: 8px 10px 10px;
+    padding: 8px 10px;
     display: flex;
     flex-direction: column;
     gap: 6px;
@@ -564,37 +632,37 @@
     gap: 4px;
     font-size: 11px;
     padding: 2px 8px;
-    border-radius: 999px;
+    border-radius: var(--radius);
     border: 1px dashed var(--border);
     background: none;
     color: var(--muted);
     max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .chip.on {
-    border-style: solid;
-    color: var(--text);
-    background: var(--surface-2);
+  .chip :global(svg) {
+    flex: none;
   }
 
-  .box {
-    display: flex;
-    gap: 6px;
-    align-items: flex-end;
+  .chip-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .chip.on {
+    border-color: transparent;
+    color: var(--text);
+    background: var(--btn);
   }
 
   textarea {
-    flex: 1;
     resize: none;
     min-height: 44px;
     max-height: 160px;
-    padding: 8px 10px;
-    border: 1px solid var(--border);
+    padding: 6px 8px;
+    border: 1px solid var(--field-border);
     border-radius: var(--radius);
-    background: var(--surface);
+    background: var(--field);
     color: var(--text);
     font: inherit;
     field-sizing: content;
@@ -603,5 +671,25 @@
   textarea:focus {
     outline: none;
     border-color: var(--accent);
+  }
+
+  .send-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .keys-hint {
+    flex: 1;
+    min-width: 0;
+    font-size: 11px;
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .glyph {
+    font-weight: 600;
   }
 </style>

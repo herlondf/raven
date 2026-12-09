@@ -214,7 +214,7 @@
 
   .doc :global(:is(h2, h3, h4, h5, h6) code) {
     font-size: 11.5px;
-    font-weight: 700;
+    font-weight: 600;
     margin-right: 4px;
   }
 

@@ -401,7 +401,7 @@
 
   .ln .sign {
     text-align: center;
-    font-weight: 700;
+    font-weight: 600;
   }
 
   .ln .t {
