@@ -3,7 +3,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import type * as T from "./types";
-import { t } from "./i18n.svelte";
+import { i18n, t } from "./i18n.svelte";
 
 export const api = {
   appState: () => invoke<T.AppSnapshot>("app_state"),
@@ -52,6 +52,16 @@ export const api = {
   renderMarkdown: (text: string) => invoke<string>("render_markdown", { text }),
   docsPage: (target: string) => invoke<T.DocsPage>("docs_page", { target }),
   exportDocs: (target: string, file: string) => invoke<void>("export_docs", { target, file }),
+  aiSettings: () => invoke<T.AiSettings>("ai_settings"),
+  saveAiSettings: (settings: T.AiSettings) => invoke<void>("save_ai_settings", { settings }),
+  /** Lista os modelos e diz para onde vão os dados; não manda nada do workspace. */
+  aiTest: (settings: T.AiSettings) => invoke<T.AiTestResult>("ai_test", { settings }),
+  assistantSend: (text: string, attach: T.AssistantAttach) =>
+    invoke<void>("assistant_send", { text, attach, lang: i18n.lang }),
+  assistantDecide: (id: string, approve: boolean) => invoke<void>("assistant_decide", { id, approve, lang: i18n.lang }),
+  assistantUndo: (id: string) => invoke<void>("assistant_undo", { id }),
+  assistantCancel: () => invoke<void>("assistant_cancel"),
+  assistantReset: () => invoke<void>("assistant_reset"),
   gitStatus: () => invoke<T.GitStatus>("git_status"),
   gitDiff: (file: string) => invoke<T.DiffLine[]>("git_diff", { file }),
   gitCommit: (message: string, files: string[]) => invoke<string>("git_commit", { message, files }),

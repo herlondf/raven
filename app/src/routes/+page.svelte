@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { assistant } from "$lib/assistant.svelte";
+  import AssistantPanel from "$lib/components/AssistantPanel.svelte";
   import { i18n, t } from "$lib/i18n.svelte";
   import { onMount } from "svelte";
   import Icon from "$lib/components/Icon.svelte";
@@ -40,6 +42,7 @@
     ui.init();
     document.documentElement.lang = i18n.locale;
     store.init();
+    assistant.init();
     // Commit ou checkout feito no terminal aparece ao voltar para a janela.
     const onFocus = () => store.refreshGit();
     window.addEventListener("focus", onFocus);
@@ -86,6 +89,11 @@
     if (key === "k" || (key === "p" && !e.shiftKey)) {
       const mode = key === "k" ? "commands" : "requests";
       store.palette = store.palette === mode ? null : mode;
+      e.preventDefault();
+      return;
+    }
+    if (key === "i" && e.shiftKey) {
+      assistant.toggle();
       e.preventDefault();
       return;
     }
@@ -142,7 +150,7 @@
 {:else if !store.workspace && store.tabs.length === 0}
   <Welcome />
 {:else}
-  <div class="app" class:no-ws={!store.workspace}>
+  <div class="app" class:no-ws={!store.workspace} class:with-ai={assistant.open} style:--ai-w="{assistant.width}px">
     {#if store.workspace}
       <nav class="rail" aria-label={t("Seções")}>
         {#each NAV as [view, icon, label] (view)}
@@ -196,6 +204,8 @@
       {/if}
     </main>
 
+    {#if assistant.open}<AssistantPanel />{/if}
+
     <footer class="status" data-testid="statusbar">
       {#if store.workspace}
         <button class="sb" onclick={envMenu} title={t("Trocar de ambiente")} data-testid="status-env">
@@ -212,6 +222,9 @@
         <span class="sb">{t("sem workspace")}</span>
       {/if}
       <span class="spacer"></span>
+      <button class="sb" class:on={assistant.open} onclick={() => assistant.toggle()} title={t("Assistente (Ctrl+Shift+I)")} aria-label={t("Assistente")} data-testid="status-assistant">
+        <Icon name="robot" size={13} />{#if assistant.waiting}<span class="count-badge">{assistant.waiting}</span>{/if}
+      </button>
       {#if store.aiActivity}<span class="ai" data-testid="status-ai">{t("IA")} {store.aiActivity.text}</span>{/if}
       {#if store.recording}<span class="rec" data-testid="status-recording">● {t("gravando")}</span>{/if}
       {#if store.mcp?.running}<button class="sb on" onclick={() => (store.view = "settings")} data-testid="status-mcp">{t("MCP ligado")}</button>{/if}
@@ -254,6 +267,25 @@
 
   .app.no-ws {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .app.with-ai {
+    grid-template-columns: 48px 268px minmax(0, 1fr) var(--ai-w);
+  }
+
+  .app.no-ws.with-ai {
+    grid-template-columns: minmax(0, 1fr) var(--ai-w);
+  }
+
+  .count-badge {
+    margin-left: 4px;
+    min-width: 14px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: #fff;
+    font-size: 10px;
+    line-height: 14px;
   }
 
   .rail {

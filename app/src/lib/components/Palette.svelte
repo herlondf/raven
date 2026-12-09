@@ -1,5 +1,6 @@
 <script lang="ts">
   // Paleta: Ctrl+K (comandos e requisições) e Ctrl+P (só requisições).
+  import { assistant } from "$lib/assistant.svelte";
   import Icon from "./Icon.svelte";
   import Highlight from "./Highlight.svelte";
   import { store, isDirty } from "$lib/store.svelte";
@@ -146,6 +147,17 @@
       store.attempt(() => (hookOn ? api.stopWebhook() : api.startWebhook(null))), "webhook", undefined, ws);
 
     const mcp = store.mcp;
+    add("IA", "assistant", assistant.open ? "Fechar o assistente" : "Abrir o assistente", () => assistant.toggle(), "robot", "Ctrl+Shift+I");
+    const undoable = assistant.lastUndo;
+    if (undoable) add("IA", "assistant-undo", "Desfazer a última ação do assistente", () => assistant.undo(undoable.id), "undo");
+    add("IA", "assistant-new", "Nova conversa com o assistente", () => {
+      assistant.toggle(true);
+      assistant.reset();
+    }, "chat");
+    add("IA", "ai-settings", "Configurar a IA (provedor e modelo)", () => {
+      store.view = "settings";
+      store.settingsFocus = "ai";
+    }, "sparkle");
     add("IA", "mcp", mcp?.running ? "Desligar o controle por IA (MCP)" : "Ligar o controle por IA (MCP)", async () => {
       const m = await store.attempt(() => api.setMcp(!mcp?.running, mcp?.port ?? 7717));
       if (m) store.mcp = m;

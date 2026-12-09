@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AiSettings from "$lib/components/AiSettings.svelte";
   import { i18n, t } from "$lib/i18n.svelte";
   import { store } from "$lib/store.svelte";
   import { pickAnyFile, api, pickFolder, pickImport } from "$lib/api";
@@ -105,6 +106,14 @@
     const dir = await pickFolder(t("Pasta da collection do Bruno (com bruno.json)"));
     if (dir) await store.importInto(dir);
   }
+
+  // Abrir os Ajustes numa seção (ex.: "ai" vindo do assistente).
+  $effect(() => {
+    const f = store.settingsFocus;
+    if (!f) return;
+    store.settingsFocus = null;
+    requestAnimationFrame(() => document.getElementById(`settings-${f}`)?.scrollIntoView({ block: "start", behavior: "smooth" }));
+  });
 </script>
 
 <div class="view" data-testid="settings-view">
@@ -240,6 +249,11 @@
           {/if}
         </div>
       {/if}
+    </section>
+
+    <section class="card" id="settings-ai" data-testid="settings-ai">
+      <h3>{t("Inteligência artificial")}</h3>
+      <AiSettings />
     </section>
 
     <section class="card">

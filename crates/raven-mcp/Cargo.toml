@@ -6,6 +6,7 @@ description = "Servidor MCP do Raven: deixa uma IA abrir, editar e disparar requ
 
 [dependencies]
 raven-core = { path = "../raven-core" }
+raven-ai = { path = "../raven-ai" }
 axum = "0.8"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

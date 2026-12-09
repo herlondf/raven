@@ -15,6 +15,8 @@ pub struct Settings {
     /// MCP fica desligado até o usuário ligar.
     pub mcp_enabled: bool,
     pub mcp_port: u16,
+    /// Provedor de IA do assistente (as chaves ficam aqui; o arquivo é só do usuário).
+    pub ai: raven_ai::settings::AiSettings,
 }
 
 impl Default for Settings {
@@ -24,6 +26,7 @@ impl Default for Settings {
             recent: Vec::new(),
             mcp_enabled: false,
             mcp_port: DEFAULT_MCP_PORT,
+            ai: Default::default(),
         }
     }
 }
@@ -40,7 +43,14 @@ impl Settings {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        std::fs::write(path, serde_json::to_string_pretty(self).unwrap())
+        std::fs::write(path, serde_json::to_string_pretty(self).unwrap())?;
+        // Tem chaves de API: só o dono lê.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+        }
+        Ok(())
     }
 
     /// `RAVEN_MCP=1` e `RAVEN_MCP_PORT` valem para esta execução (automação).

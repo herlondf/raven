@@ -5,7 +5,7 @@ import { pathParams } from "./query";
 import { listen } from "@tauri-apps/api/event";
 import { api, saveDialog } from "./api";
 import { recordFrom, rowsFrom } from "./format";
-import { tError, t } from "./i18n.svelte";
+import { i18n, tError, t } from "./i18n.svelte";
 import type {
   GitFileState,
   GitStatus,
@@ -294,6 +294,8 @@ class Store {
   dialog = $state<Dialog | null>(null);
   /** Última ação vinda do MCP, para o indicador na barra. */
   aiActivity = $state<{ text: string; ts: number } | null>(null);
+  /** Seção dos Ajustes para rolar até ela ao abrir ("ai", "account"…). */
+  settingsFocus = $state<string | null>(null);
   menu = $state<Menu | null>(null);
   /** Variáveis que valem para a aba ativa (destaque e autocompletar de {{...}}). */
   vars = $state<VarInfo[]>([]);
@@ -330,6 +332,8 @@ class Store {
 
   async refreshApp() {
     const s = await api.appState();
+    i18n.system = s.system_lang ?? null;
+    document.documentElement.lang = i18n.locale;
     this.recent = s.recent;
     this.recording = s.recording;
     this.mcp = s.mcp;

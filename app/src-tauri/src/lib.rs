@@ -34,6 +34,7 @@ struct AppState {
     mcp: tokio::sync::Mutex<Option<McpServer>>,
     mcp_token: Mutex<String>,
     mcp_file: PathBuf,
+    assistant: Arc<raven_mcp::assistant::Assistant>,
     /// Envios em andamento, pelo ticket que a tela mandou (para cancelar).
     inflight: Mutex<std::collections::HashMap<String, Arc<tokio::sync::Notify>>>,
 }
@@ -54,6 +55,9 @@ struct AppSnapshot {
     recent: Vec<PathBuf>,
     recording: bool,
     mcp: McpInfo,
+    /// Idioma do sistema pelas variáveis de ambiente (RAVEN_LANG, LC_ALL, LANG…), quando
+    /// houver: no Linux o WebView nem sempre segue o LANG.
+    system_lang: Option<String>,
 }
 
 impl AppState {
@@ -129,6 +133,11 @@ async fn app_state(state: State<'_, AppState>) -> CmdResult<AppSnapshot> {
         recent,
         recording: state.session.recording(),
         mcp: state.mcp_info(None).await,
+        system_lang: ["RAVEN_LANG", "LC_ALL", "LC_MESSAGES", "LANG"]
+            .iter()
+            .filter_map(|k| std::env::var(k).ok())
+            .find(|v| !v.is_empty() && v != "C" && v != "POSIX")
+            .map(|v| v.to_lowercase()),
     })
 }
 
@@ -154,6 +163,153 @@ async fn set_mcp(
 #[tauri::command]
 fn set_recording(state: State<'_, AppState>, enabled: bool) {
     state.session.set_recording(enabled);
+}
+
+// ---------- IA ----------
+
+#[tauri::command]
+fn ai_settings(state: State<'_, AppState>) -> raven_ai::settings::AiSettings {
+    state.settings.lock().unwrap().ai.clone()
+}
+
+#[tauri::command]
+fn save_ai_settings(state: State<'_, AppState>, settings: raven_ai::settings::AiSettings) {
+    state.settings.lock().unwrap().ai = settings;
+    state.save_settings();
+}
+
+#[derive(Serialize)]
+struct AiTestResult {
+    models: Vec<String>,
+    destination: String,
+}
+
+/// Lista os modelos (ou acha o programa da CLI). Não manda nada do workspace.
+#[tauri::command]
+async fn ai_test(settings: raven_ai::settings::AiSettings) -> CmdResult<AiTestResult> {
+    let provider = settings.provider(true).map_err(err)?;
+    let destination = raven_ai::settings::destination_label(&provider.destination());
+    let models = tokio::task::spawn_blocking(move || raven_ai::test(&provider))
+        .await
+        .map_err(err)?
+        .map_err(err)?;
+    let models = match models {
+        raven_ai::Check::Models(m) => m,
+        raven_ai::Check::Program(_) => Vec::new(),
+    };
+    Ok(AiTestResult {
+        models,
+        destination,
+    })
+}
+
+fn assistant_setup(state: &AppState, lang: &str) -> CmdResult<raven_mcp::assistant::Setup> {
+    let ai = state.settings.lock().unwrap().ai.clone();
+    if !ai.enabled {
+        return Err("a IA está desligada (Ajustes > Inteligência artificial)".into());
+    }
+    Ok(raven_mcp::assistant::Setup {
+        provider: ai.provider(false).map_err(err)?,
+        lang: lang.into(),
+        max_kb: ai.max_kb.clamp(4, 2048),
+    })
+}
+
+/// Anexos da tela (requisição aberta e a última resposta) em texto para o modelo.
+fn attachments(attach: &serde_json::Value) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    if let Some(r) = attach.get("request") {
+        let path = r
+            .get("path")
+            .and_then(|p| p.as_str())
+            .unwrap_or("(sem salvar)");
+        let body =
+            serde_json::to_string_pretty(r.get("request").unwrap_or(&serde_json::Value::Null))
+                .unwrap_or_default();
+        out.push((format!("requisição {path}"), body));
+    }
+    if let Some(o) = attach.get("response") {
+        let mut text = String::new();
+        if let Some(e) = o.get("error").and_then(|e| e.as_str()) {
+            text.push_str(&format!("Erro: {e}\n"));
+        }
+        if let Some(r) = o.get("response").filter(|r| !r.is_null()) {
+            text.push_str(&format!(
+                "HTTP {} {} ({} ms)\n",
+                r["status"],
+                r["status_text"].as_str().unwrap_or(""),
+                r["elapsed_ms"]
+            ));
+            for h in r["headers"].as_array().into_iter().flatten() {
+                text.push_str(&format!(
+                    "{}: {}\n",
+                    h["name"].as_str().unwrap_or(""),
+                    h["value"].as_str().unwrap_or("")
+                ));
+            }
+            text.push('\n');
+            if r.get("body_base64").is_some_and(|b| !b.is_null()) {
+                text.push_str("(corpo binário, não incluído)");
+            } else {
+                text.push_str(r["body"].as_str().unwrap_or(""));
+            }
+        }
+        for t in o["tests"].as_array().into_iter().flatten() {
+            text.push_str(&format!(
+                "\nteste {}: {}",
+                t["name"].as_str().unwrap_or(""),
+                if t["passed"].as_bool() == Some(true) {
+                    "passou"
+                } else {
+                    "falhou"
+                }
+            ));
+        }
+        out.push(("última resposta".into(), text));
+    }
+    out
+}
+
+#[tauri::command]
+async fn assistant_send(
+    state: State<'_, AppState>,
+    text: String,
+    attach: serde_json::Value,
+    lang: String,
+) -> CmdResult<()> {
+    let setup = assistant_setup(&state, &lang)?;
+    let assistant = state.assistant.clone();
+    let files = attachments(&attach);
+    tauri::async_runtime::spawn(async move { assistant.send(setup, text, files).await });
+    Ok(())
+}
+
+#[tauri::command]
+async fn assistant_decide(
+    state: State<'_, AppState>,
+    id: String,
+    approve: bool,
+    lang: String,
+) -> CmdResult<()> {
+    let setup = assistant_setup(&state, &lang)?;
+    let assistant = state.assistant.clone();
+    tauri::async_runtime::spawn(async move { assistant.decide(setup, &id, approve).await });
+    Ok(())
+}
+
+#[tauri::command]
+fn assistant_undo(state: State<'_, AppState>, id: String) -> CmdResult<()> {
+    state.assistant.undo(&id)
+}
+
+#[tauri::command]
+fn assistant_cancel(state: State<'_, AppState>) {
+    state.assistant.cancel();
+}
+
+#[tauri::command]
+fn assistant_reset(state: State<'_, AppState>) {
+    state.assistant.reset();
 }
 
 // ---------- workspace ----------
@@ -820,6 +976,15 @@ pub fn run() {
                 mcp: tokio::sync::Mutex::new(None),
                 mcp_token: Mutex::new(token),
                 mcp_file: config_dir.join("mcp.json"),
+                assistant: {
+                    let handle = app.handle().clone();
+                    raven_mcp::assistant::Assistant::new(
+                        session.clone(),
+                        Arc::new(move |e| {
+                            let _ = handle.emit("assistant", e);
+                        }),
+                    )
+                },
                 inflight: Mutex::new(Default::default()),
             });
 
@@ -846,6 +1011,14 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             app_state,
+            ai_settings,
+            save_ai_settings,
+            ai_test,
+            assistant_send,
+            assistant_decide,
+            assistant_undo,
+            assistant_cancel,
+            assistant_reset,
             set_mcp,
             set_recording,
             open_workspace,

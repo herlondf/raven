@@ -77,6 +77,19 @@
   import i74 from "@phosphor-icons/core/regular/caret-up-down.svg?raw";
   import i75 from "@phosphor-icons/core/regular/monitor.svg?raw";
   import i76 from "@phosphor-icons/core/regular/arrow-down-left.svg?raw";
+  import i79 from "@phosphor-icons/core/regular/google-logo.svg?raw";
+  import i80 from "@phosphor-icons/core/regular/cloud-check.svg?raw";
+  import i81 from "@phosphor-icons/core/regular/cloud-arrow-up.svg?raw";
+  import i83 from "@phosphor-icons/core/regular/lock-simple-open.svg?raw";
+  import i84 from "@phosphor-icons/core/regular/user-circle.svg?raw";
+  import i85 from "@phosphor-icons/core/regular/sign-out.svg?raw";
+  import i86 from "@phosphor-icons/core/regular/shield-check.svg?raw";
+  import i87 from "@phosphor-icons/core/regular/magic-wand.svg?raw";
+  import i88 from "@phosphor-icons/core/regular/paperclip.svg?raw";
+  import i89 from "@phosphor-icons/core/regular/chat-circle-dots.svg?raw";
+  import i90 from "@phosphor-icons/core/regular/lightbulb.svg?raw";
+  import i91 from "@phosphor-icons/core/regular/arrow-right.svg?raw";
+  import i92 from "@phosphor-icons/core/regular/arrow-left.svg?raw";
 
   export const ICONS: Record<string, string> = {
     "requests": i0,
@@ -156,6 +169,19 @@
     "caret-up-down": i74,
     "desktop": i75,
     "arrow-down-left": i76,
+    "google": i79,
+    "cloud-check": i80,
+    "cloud-arrow": i81,
+    "lock-open": i83,
+    "user": i84,
+    "sign-out": i85,
+    "shield": i86,
+    "wand": i87,
+    "paperclip": i88,
+    "chat": i89,
+    "lightbulb": i90,
+    "arrow-right": i91,
+    "arrow-left": i92,
   };
 </script>
 

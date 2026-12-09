@@ -429,6 +429,14 @@ impl Session {
         self.listeners.write().unwrap().push(listener);
     }
 
+    /// Arquivos do workspace mudaram por fora (desfazer do assistente): a tela relê
+    /// a árvore, os ambientes e o git.
+    pub fn refresh_after_external_change(&self) {
+        self.emit(Event::TreeChanged);
+        self.emit(Event::EnvironmentsChanged { name: None });
+        self.emit(Event::GitChanged);
+    }
+
     pub(crate) fn emit(&self, event: Event) {
         for l in self.listeners.read().unwrap().iter() {
             l(&event);

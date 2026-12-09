@@ -7,7 +7,8 @@
 //! Toda ferramenta passa pela [`Session`], que emite eventos; a tela mostra
 //! o que a IA fez como se alguém tivesse clicado.
 
-mod tools;
+pub mod assistant;
+pub mod tools;
 
 use std::sync::Arc;
 

@@ -361,6 +361,7 @@ export interface McpInfo {
 }
 
 export interface AppSnapshot {
+  system_lang?: string | null;
   workspace: WorkspaceInfo | null;
   recent: string[];
   recording: boolean;
@@ -434,3 +435,45 @@ export interface VarInfo {
   source: string;
   secret: boolean;
 }
+
+// Inteligência artificial (assistente do Raven).
+export type AiProviderKind = "anthropic" | "openai" | "gemini" | "local" | "cli";
+export type AiEffort = "low" | "medium" | "high";
+export interface AiSettings {
+  /** Desligada até o usuário ligar: nada é enviado antes disso. */
+  enabled: boolean;
+  provider: AiProviderKind;
+  anthropic_key: string;
+  anthropic_model: string;
+  effort: AiEffort;
+  openai_key: string;
+  openai_model: string;
+  gemini_key: string;
+  gemini_model: string;
+  local_kind: "ollama" | "openai";
+  local_url: string;
+  local_model: string;
+  local_key: string;
+  cli_command: string;
+  /** Contexto máximo por pedido, em KB. */
+  max_kb: number;
+}
+export interface AiTestResult {
+  models: string[];
+  /** Para onde vão os dados ("Nuvem · Anthropic", "Local · localhost"…). */
+  destination: string;
+}
+export interface AssistantAttach {
+  /** Requisição aberta (caminho e conteúdo atual, mesmo sem salvar). */
+  request?: { path: string | null; request: Request };
+  /** Última resposta da requisição anexada. */
+  response?: SendOutcome;
+}
+export type AssistantEvent =
+  | { type: "text"; delta: string }
+  | { type: "tool"; id: string; name: string; label: string; status: "running" | "ok" | "error"; output?: string }
+  | { type: "card"; id: string; name: string; label: string; reason: string; args: unknown; danger: boolean }
+  | { type: "card_state"; id: string; state: "running" | "done" | "failed" | "declined"; output?: string; undo?: boolean }
+  | { type: "notice"; text: string }
+  | { type: "error"; message: string }
+  | { type: "done" };

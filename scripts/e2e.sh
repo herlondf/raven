@@ -12,7 +12,11 @@ export RAVEN_MCP=1 RAVEN_MCP_PORT=7717 RAVEN_MCP_TOKEN=teste-e2e RAVEN_BOOT_WAIT
 rm -rf target/shots
 log=$(mktemp)
 for r in scripts/e2e/[0-9]*.sh; do
+    [[ "$r" == *.antes.sh ]] && continue
     echo "== $r"
+    # <roteiro>.antes.sh prepara o que o app precisa já na partida (ex.: IA falsa).
+    pre="${r%.sh}.antes.sh"
+    if [[ -f "$pre" ]]; then source "$pre"; fi
     scripts/headless.sh "$r" 2>&1 | grep -E '^(ok|ERRO)|não subiu|cage' | sed 's/^\([^oE]\)/ERRO \1/' | tee -a "$log" || true
 done
 total=$(grep -c '' "$log")

@@ -13,14 +13,16 @@ const KEY = "raven.lang";
 const modules = import.meta.glob<{ default: Record<string, string> }>("./i18n/en/*.ts", { eager: true });
 const EN: Record<string, string> = Object.assign({}, ...Object.values(modules).map((m) => m.default));
 
-function systemLang(): Lang {
-  const l = (typeof navigator !== "undefined" && (navigator.languages?.[0] ?? navigator.language)) || "pt";
+function systemLang(sys: string | null): Lang {
+  const l = sys || (typeof navigator !== "undefined" && (navigator.languages?.[0] ?? navigator.language)) || "pt";
   return l.toLowerCase().startsWith("pt") ? "pt" : "en";
 }
 
 class I18n {
   choice = $state<LangChoice>(load());
-  lang = $derived<Lang>(this.choice === "system" ? systemLang() : this.choice);
+  /** Idioma do sistema informado pelo app (variáveis de ambiente), se houver. */
+  system = $state<string | null>(null);
+  lang = $derived<Lang>(this.choice === "system" ? systemLang(this.system) : this.choice);
   /** Para datas e números (Intl). */
   locale = $derived(this.lang === "pt" ? "pt-BR" : "en-US");
 

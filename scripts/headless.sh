@@ -12,7 +12,7 @@ unset WAYLAND_DISPLAY DISPLAY
 export GDK_BACKEND=wayland WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1
 export WEBKIT_DISABLE_DMABUF_RENDERER=1 LIBGL_ALWAYS_SOFTWARE=1
 # Idioma do "sistema" que o app vê (RAVEN_E2E_LANG=en para a tela em inglês).
-if [ "${RAVEN_E2E_LANG:-pt}" = en ]; then export LANG=en_US.UTF-8 LANGUAGE=en_US; else export LANG=pt_BR.UTF-8 LANGUAGE=pt_BR; fi
+if [ "${RAVEN_E2E_LANG:-pt}" = en ]; then export LANG=en_US.UTF-8 LANGUAGE=en_US RAVEN_LANG=en; else export LANG=pt_BR.UTF-8 LANGUAGE=pt_BR RAVEN_LANG=pt; fi
 mkdir -p target/shots
 
 cage -s -- "$bin" > target/shots/app.log 2>&1 &

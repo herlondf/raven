@@ -32,6 +32,10 @@ Proposta completa: [PROPOSTA.md](./PROPOSTA.md).
   rodapé e um painel com o diff do YAML e commit local (push fica com você).
 - **Comparar respostas**: duas do histórico, ou a mesma requisição em dois ambientes. Mostra
   status, tempo, headers diferentes e o diff do corpo (JSON sem contar a ordem das chaves).
+- **Assistente de IA** no painel lateral (`Ctrl+Shift+I`): Anthropic, OpenAI, Gemini, modelo local
+  (Ollama, LM Studio) ou uma CLI (Claude Code, Codex, Gemini CLI). Lê o workspace sozinho e, para mudar
+  algo, mostra um cartão "Fazer isto?" e espera o seu OK; cada mudança pode ser desfeita. Desligado até
+  você ligar, e os segredos (variáveis secretas, Authorization, tokens) saem mascarados.
 - **Português e inglês**: segue o idioma do sistema ou o escolhido em Ajustes, e troca na hora.
 - **Importar e exportar**: Postman, OpenAPI 3 e Swagger 2 (com corpo e respostas de exemplo tirados
   do schema), Insomnia (v4 e v5), collections do Bruno e HAR do navegador. Exporta OpenAPI 3.
