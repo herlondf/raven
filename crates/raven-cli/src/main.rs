@@ -195,7 +195,16 @@ async fn run(cli: Cli) -> Result<ExitCode, raven_core::Error> {
             let n = |q: usize, one: &str, many: &str| {
                 format!("{q} {}", if q == 1 { one } else { many })
             };
-            if rep.kind == "environment" {
+            if rep.kind == "dump" {
+                println!(
+                    "exportação do Postman \"{}\" importada: {}, {}, {} em {}",
+                    rep.name,
+                    n(rep.collections, "collection", "collections"),
+                    n(rep.environments, "ambiente", "ambientes"),
+                    n(rep.requests, "requisição", "requisições"),
+                    n(rep.folders, "pasta", "pastas")
+                );
+            } else if rep.kind == "environment" {
                 println!(
                     "ambiente \"{}\" importado como {}: {}",
                     rep.name,

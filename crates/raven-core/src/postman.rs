@@ -19,6 +19,9 @@ pub struct ImportReport {
     pub folders: usize,
     pub variables: usize,
     pub warnings: Vec<String>,
+    /// Só na exportação completa do Postman (zip ou pasta): quantas de cada.
+    pub collections: usize,
+    pub environments: usize,
 }
 
 /// APIs do Postman que o Raven não tem. Script que usa vira aviso.
@@ -71,6 +74,8 @@ fn import_collection(ws: &Workspace, v: &Value, into: &str) -> Result<ImportRepo
         folders: 0,
         variables: 0,
         warnings: Vec::new(),
+        collections: 0,
+        environments: 0,
     };
     if !schema.is_empty() && !schema.contains("v2.") {
         rep.warnings.push(format!("schema não testado: {schema}"));
@@ -580,6 +585,8 @@ fn import_environment(ws: &Workspace, v: &Value) -> Result<ImportReport, Error> 
         folders: 0,
         variables: 0,
         warnings: Vec::new(),
+        collections: 0,
+        environments: 0,
     };
     if ws.list_environments()?.contains(&file_name) {
         return Err(Error::AlreadyExists(format!("ambiente {file_name}")));

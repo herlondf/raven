@@ -54,7 +54,19 @@ pub struct Imported {
 
 /// Importa um arquivo (ou a pasta de uma collection do Bruno) em `into`.
 pub fn import_path(ws: &Workspace, path: &Path, into: &str) -> Result<ImportReport, Error> {
+    if path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
+    {
+        return import_dump(ws, &stem(path), zip_files(path)?, into);
+    }
     if path.is_dir() {
+        if !path.join("bruno.json").exists() {
+            let files = dir_files(path)?;
+            if files.iter().any(|(_, t)| is_postman(t)) {
+                return import_dump(ws, &stem(path), files, into);
+            }
+        }
         let imp = crate::bruno::parse_dir(path)?;
         return write(ws, into, imp);
     }
@@ -97,6 +109,137 @@ pub fn import_path(ws: &Workspace, path: &Path, into: &str) -> Result<ImportRepo
     write(ws, into, imp)
 }
 
+// ----- exportação completa do Postman -----
+// "Export data" da conta do Postman: um zip (ou a pasta dele) com collections/,
+// environments/, workspaces.json, apis.json e packages/. Importa todas as
+// collections e ambientes; o resto não tem equivalente no Raven.
+
+fn stem(path: &Path) -> String {
+    path.file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "Postman".into())
+}
+
+fn is_postman(text: &str) -> bool {
+    serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}'))
+        .ok()
+        .is_some_and(|v| {
+            (v.get("item").is_some() && v.get("info").is_some())
+                || (v.get("values").is_some_and(Value::is_array)
+                    && v.get("_postman_variable_scope").is_some())
+        })
+}
+
+/// Os .json do zip, com o caminho dentro dele.
+fn zip_files(path: &Path) -> Result<Vec<(String, String)>, Error> {
+    let file = std::fs::File::open(path).map_err(|e| Error::io(path, e))?;
+    let mut zip = zip::ZipArchive::new(file)
+        .map_err(|e| Error::Other(format!("não deu para abrir o zip: {e}")))?;
+    let mut out = Vec::new();
+    for i in 0..zip.len() {
+        let mut f = zip
+            .by_index(i)
+            .map_err(|e| Error::Other(format!("zip corrompido: {e}")))?;
+        let name = f.name().unwrap_or_default().to_string();
+        if !f.is_file()
+            || !name.to_ascii_lowercase().ends_with(".json")
+            || name.contains("__MACOSX")
+        {
+            continue;
+        }
+        let mut text = String::new();
+        if std::io::Read::read_to_string(&mut f, &mut text).is_ok() {
+            out.push((name, text));
+        }
+    }
+    Ok(out)
+}
+
+/// Os .json da pasta e das subpastas.
+fn dir_files(dir: &Path) -> Result<Vec<(String, String)>, Error> {
+    let mut out = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(&d)
+            .map_err(|e| Error::io(&d, e))?
+            .flatten()
+        {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else if p
+                .extension()
+                .is_some_and(|x| x.eq_ignore_ascii_case("json"))
+                && let Ok(text) = std::fs::read_to_string(&p)
+            {
+                let rel = p
+                    .strip_prefix(dir)
+                    .unwrap_or(&p)
+                    .to_string_lossy()
+                    .into_owned();
+                out.push((rel, text));
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn import_dump(
+    ws: &Workspace,
+    name: &str,
+    mut files: Vec<(String, String)>,
+    into: &str,
+) -> Result<ImportReport, Error> {
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut rep = ImportReport {
+        kind: "dump",
+        name: name.to_string(),
+        target: into.to_string(),
+        requests: 0,
+        folders: 0,
+        variables: 0,
+        warnings: Vec::new(),
+        collections: 0,
+        environments: 0,
+    };
+    let mut packages = Vec::new();
+    for (path, text) in &files {
+        let text = text.trim_start_matches('\u{feff}');
+        if !is_postman(text) {
+            // Pacote da biblioteca do Postman (pm.require): o código não roda no Raven.
+            if path.contains("packages/")
+                && let Ok(v) = serde_json::from_str::<Value>(text)
+                && let Some(n) = v.get("name").and_then(Value::as_str)
+            {
+                packages.push(n.to_string());
+            }
+            continue;
+        }
+        let r = crate::postman::import(ws, text, into)
+            .map_err(|e| Error::Other(format!("{path}: {e}")))?;
+        if r.kind == "environment" {
+            rep.environments += 1;
+        } else {
+            rep.collections += 1;
+            rep.requests += r.requests;
+            rep.folders += r.folders;
+        }
+        rep.variables += r.variables;
+        rep.warnings.extend(r.warnings);
+    }
+    if rep.collections + rep.environments == 0 {
+        return Err(Error::Other(
+            "não achei collection nem ambiente do Postman aí dentro".into(),
+        ));
+    }
+    for p in packages {
+        rep.warnings.push(format!(
+            "pacote \"{p}\" (pm.require) não foi importado: o Raven não roda pacotes do Postman"
+        ));
+    }
+    Ok(rep)
+}
+
 /// Grava a árvore e os ambientes.
 pub fn write(ws: &Workspace, into: &str, imp: Imported) -> Result<ImportReport, Error> {
     let mut rep = ImportReport {
@@ -107,6 +250,8 @@ pub fn write(ws: &Workspace, into: &str, imp: Imported) -> Result<ImportReport, 
         folders: 0,
         variables: imp.root.config.variables.len(),
         warnings: imp.warnings,
+        collections: 0,
+        environments: 0,
     };
     rep.target = write_folder(ws, into, &imp.root, &mut rep, true)?;
     let existing = ws.list_environments()?;
@@ -821,5 +966,44 @@ environments:
         assert_eq!(imp.root.folders[0].requests[0].url, "{{base}}/users");
         assert_eq!(imp.root.config.variables["base"], "http://x");
         assert_eq!(imp.environments[0].variables[0].value, "http://dev");
+    }
+
+    #[test]
+    fn exportacao_completa_do_postman_em_zip() {
+        use std::io::Write;
+        let dir = crate::testutil::tempdir("dump");
+        let ws = Workspace::init(&dir.join("ws"), "W").unwrap();
+        let zip_path = dir.join("2026-01-01.zip");
+        let mut z = zip::ZipWriter::new(std::fs::File::create(&zip_path).unwrap());
+        let opt = zip::write::SimpleFileOptions::default();
+        let col = json!({"info": {"name": "Loja", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
+            "item": [{"name": "Pasta", "item": [{"name": "Listar", "request": {"method": "GET", "url": "{{base}}/x"}}]}]});
+        let env = json!({"name": "DEV", "_postman_variable_scope": "environment",
+            "values": [{"key": "base", "value": "http://dev", "type": "default"}]});
+        for (name, v) in [
+            ("d/collections/Loja.postman_collection.json", col),
+            ("d/environments/DEV.postman_environment.json", env),
+            ("d/workspaces.json", json!([{"name": "x"}])),
+            (
+                "d/packages/auth.json",
+                json!({"name": "auth", "script": "module.exports = {}"}),
+            ),
+        ] {
+            z.start_file(name, opt).unwrap();
+            z.write_all(v.to_string().as_bytes()).unwrap();
+        }
+        z.finish().unwrap();
+        let rep = import_path(&ws, &zip_path, "").unwrap();
+        assert_eq!(
+            (rep.kind, rep.collections, rep.environments, rep.requests),
+            ("dump", 1, 1, 1)
+        );
+        assert_eq!(rep.name, "2026-01-01");
+        assert!(
+            rep.warnings.iter().any(|w| w.contains("\"auth\"")),
+            "{:?}",
+            rep.warnings
+        );
+        assert_eq!(ws.list_environments().unwrap().len(), 1);
     }
 }

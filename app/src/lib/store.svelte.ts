@@ -908,7 +908,13 @@ class Store {
       bruno: "Bruno",
       har: "HAR",
     };
-    if (r.kind === "environment") this.toast("ok", t("Ambiente \"{nome}\" importado: {n} variáveis", { nome: r.target, n: r.variables }));
+    if (r.kind === "dump")
+      this.toast(
+        "ok",
+        t("Postman: {c} collections, {e} ambientes, {requisicoes} requisições", { c: r.collections, e: r.environments, requisicoes: r.requests }) +
+          (r.warnings.length ? " · " + t("{n} aviso(s) nos Ajustes", { n: r.warnings.length }) : ""),
+      );
+    else if (r.kind === "environment") this.toast("ok", t("Ambiente \"{nome}\" importado: {n} variáveis", { nome: r.target, n: r.variables }));
     else
       this.toast(
         "ok",

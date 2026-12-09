@@ -188,4 +188,6 @@ export default {
   "{n} aviso(s) nos Ajustes": "{n} warning(s) in Settings",
   "OpenAPI salvo, com avisos: {avisos}": "OpenAPI saved with warnings: {avisos}",
   "OpenAPI salvo em {arquivo}": "OpenAPI saved to {arquivo}",
+  "Postman: {c} collections, {e} ambientes, {requisicoes} requisições": "Postman: {c} collections, {e} environments, {requisicoes} requests",
+  "{c} collections e {e} ambientes, {requests} requisições em {folders} pastas.": "{c} collections and {e} environments, {requests} requests in {folders} folders.",
 } satisfies Record<string, string>;

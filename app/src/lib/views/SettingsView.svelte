@@ -289,7 +289,9 @@
       {#if report}
         <div class="report" data-testid="import-report">
           <p>
-            {#if report.kind !== "environment"}
+            {#if report.kind === "dump"}
+              <strong>{report.name}</strong>: {t("{c} collections e {e} ambientes, {requests} requisições em {folders} pastas.", { c: report.collections, e: report.environments, requests: report.requests, folders: report.folders })}
+            {:else if report.kind !== "environment"}
               <strong>{report.name}</strong> {t("em")} <code>{report.target}</code>: {t("{requests} requisições, {folders} pastas, {variables} variáveis.", { requests: report.requests, folders: report.folders, variables: report.variables })}
             {:else}
               {t("Ambiente")} <strong>{report.target}</strong>: {t("{variables} variáveis.", { variables: report.variables })}

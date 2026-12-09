@@ -138,14 +138,14 @@ export async function pickJson(title: string): Promise<string | null> {
   return typeof picked === "string" ? picked : null;
 }
 
-/** Arquivo para importar (Postman, OpenAPI, Insomnia, HAR). */
+/** Arquivo para importar (Postman, inclusive o zip da exportação completa, OpenAPI, Insomnia, HAR). */
 export async function pickImport(title: string): Promise<string | null> {
   const picked = await open({
     multiple: false,
     directory: false,
     title,
     filters: [
-      { name: "Postman, OpenAPI, Insomnia, HAR", extensions: ["json", "yaml", "yml", "har"] },
+      { name: "Postman, OpenAPI, Insomnia, HAR", extensions: ["json", "yaml", "yml", "har", "zip"] },
       { name: t("Todos"), extensions: ["*"] },
     ],
   });

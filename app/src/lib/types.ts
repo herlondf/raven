@@ -342,13 +342,16 @@ export interface HistoryEntry {
 }
 
 export interface ImportReport {
-  kind: "collection" | "environment";
+  kind: "collection" | "environment" | "dump" | "openapi" | "insomnia" | "bruno" | "har";
   name: string;
   target: string;
   requests: number;
   folders: number;
   variables: number;
   warnings: string[];
+  /** Exportação completa do Postman (zip ou pasta). */
+  collections: number;
+  environments: number;
 }
 
 export interface McpInfo {

@@ -21,6 +21,7 @@ futures-util = { version = "0.3", default-features = false, features = ["sink", 
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs"] }
 pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
 sha2 = "0.11.3"
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [dev-dependencies]
 rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs", "pem"] }

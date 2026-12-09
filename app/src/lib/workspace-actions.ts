@@ -27,7 +27,7 @@ export async function create() {
 export async function importAny() {
   const file = await pickImport(t("Importar: Postman, OpenAPI, Insomnia ou HAR"));
   if (!file) return;
-  const name = baseName(file).replace(/\.(postman_collection|postman_environment|openapi|swagger)?\.(json|ya?ml|har)$/i, "");
+  const name = baseName(file).replace(/\.(postman_collection|postman_environment|openapi|swagger)?\.(json|ya?ml|har|zip)$/i, "");
   if (!(await newWorkspace(t("Pasta do workspace que vai receber a importação"), name))) return;
   await store.importInto(file);
 }
