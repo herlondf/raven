@@ -1,6 +1,6 @@
 [package]
 name = "raven-sync"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2024"
 description = "Login com Google e sincronização das configurações do Raven na pasta de app do Google Drive"
 license = "MIT OR Apache-2.0"

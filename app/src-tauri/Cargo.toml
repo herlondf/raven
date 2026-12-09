@@ -1,6 +1,6 @@
 [package]
 name = "raven"
-version = "0.1.1"
+version = "0.2.0"
 description = "Raven: cliente de API desktop"
 authors = ["herlondf"]
 edition = "2024"
