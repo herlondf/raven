@@ -145,7 +145,7 @@
       { id: "params", label: "Params", badge: paramCount || "" },
       { id: "auth", label: "Auth", badge: authLabel || "" },
       { id: "headers", label: "Headers", badge: headerCount || "" },
-      { id: "body", label: t("Corpo"), badge: tab.bodyMode !== "none" ? tab.bodyMode : "" },
+      { id: "body", label: t("Corpo"), badge: tab.bodyMode === "binary" ? t("arquivo") : tab.bodyMode !== "none" ? tab.bodyMode : "" },
       { id: "scripts", label: "Scripts", badge: scriptCount || "" },
       { id: "examples", label: t("Exemplos"), badge: tab.examples.length || "" },
       { id: "options", label: t("Ajustes"), badge: optionCount || "" },
