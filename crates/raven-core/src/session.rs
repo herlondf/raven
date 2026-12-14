@@ -482,7 +482,9 @@ impl Session {
             return Ok(c.clone());
         }
         let mut b = reqwest::Client::builder()
-            .user_agent(concat!("Raven/", env!("CARGO_PKG_VERSION")))
+            .gzip(true)
+            .brotli(true)
+            .deflate(true)
             .timeout(std::time::Duration::from_millis(timeout))
             .redirect(if follow {
                 reqwest::redirect::Policy::limited(10)

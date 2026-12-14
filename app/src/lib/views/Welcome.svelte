@@ -7,11 +7,12 @@
   import { api } from "$lib/api";
   import { baseName } from "$lib/format";
   import { fuzzy } from "$lib/match";
-  import { create, importAny, open, sample } from "$lib/workspace-actions";
+  import { create, importAny, sample } from "$lib/workspace-actions";
   import { t } from "$lib/i18n.svelte";
   import { settingsWin } from "$lib/settings-window.svelte";
 
   import type { RavenHome } from "$lib/types";
+  import { listen } from "@tauri-apps/api/event";
 
   let query = $state("");
   let home = $state<RavenHome | null>(null);
@@ -20,6 +21,11 @@
   $effect(() => {
     void store.recent;
     api.ravenHome().then((h) => (home = h)).catch(() => {});
+  });
+  // Workspace que chegou pela sincronização com o Google.
+  $effect(() => {
+    const off = listen("workspaces-changed", () => api.ravenHome().then((h) => (home = h)).catch(() => {}));
+    return () => void off.then((f) => f());
   });
 
   /** Os recentes primeiro; depois os outros da pasta do Raven, em ordem alfabética. */
@@ -65,7 +71,6 @@
   const actions = [
     { id: "create", icon: "folder-plus", title: "Criar workspace", desc: "Só o nome: fica na pasta do Raven", run: create },
     { id: "import", icon: "import", title: "Importar", desc: "Postman (até o zip da conta), OpenAPI, Insomnia, Bruno, HAR", run: importAny },
-    { id: "open", icon: "folder-open", title: "Abrir de outra pasta", desc: "Um workspace fora da pasta do Raven", run: open },
     { id: "scratch", icon: "lightning", title: "Requisição avulsa", desc: "Teste rápido, sem salvar nada", run: () => store.newScratch() },
   ];
 </script>
@@ -168,7 +173,7 @@
 
   .actions {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 10px;
     max-width: 1100px;
   }

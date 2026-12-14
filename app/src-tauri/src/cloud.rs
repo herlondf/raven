@@ -79,6 +79,9 @@ pub struct Cloud {
     saved: Mutex<Saved>,
     rt: Mutex<Runtime>,
     cancel: AtomicBool,
+    /// Conteúdo dos workspaces já lido, pela assinatura (tamanhos e datas) dos arquivos:
+    /// o laço olha a cada 2 s e não precisa reler tudo.
+    files: Mutex<std::collections::HashMap<PathBuf, (u64, Value)>>,
 }
 
 fn client() -> Client {
@@ -121,6 +124,7 @@ impl Cloud {
             saved: Mutex::new(saved),
             rt: Mutex::new(Runtime::default()),
             cancel: AtomicBool::new(false),
+            files: Mutex::new(Default::default()),
         }
     }
 
@@ -199,7 +203,30 @@ impl Cloud {
             out.insert("workspaces".into(), json!({ "list": list }));
         }
         if on("secrets") && s.secrets {
-            out.insert("secrets".into(), env_secrets(&settings.recent));
+            out.insert("secrets".into(), env_secrets(&known_workspaces(&settings)));
+        }
+        if on("files") {
+            let mut cache = self.files.lock().unwrap();
+            for w in raven_core::home::workspaces(&settings.home()) {
+                let Some(folder) = w.path.file_name().map(|f| f.to_string_lossy().into_owned())
+                else {
+                    continue;
+                };
+                let files = ws_files(&w.path);
+                let sig = files_signature(&files);
+                let value = match cache.get(&w.path) {
+                    Some((old, v)) if *old == sig => v.clone(),
+                    _ => {
+                        let v = ws_value(&w.name, &w.path, &files);
+                        cache.insert(w.path.clone(), (sig, v.clone()));
+                        v
+                    }
+                };
+                out.insert(
+                    format!("{}{folder}", raven_sync::payload::ADOPT_PREFIX),
+                    value,
+                );
+            }
         }
         out
     }
@@ -237,8 +264,24 @@ impl Cloud {
                     }
                 }
                 "secrets" => {
-                    let recent = state.settings.lock().unwrap().recent.clone();
-                    envs_changed |= fill_env_secrets(&recent, data);
+                    let known = known_workspaces(&state.settings.lock().unwrap());
+                    envs_changed |= fill_env_secrets(&known, data);
+                }
+                id if id.starts_with(raven_sync::payload::ADOPT_PREFIX) => {
+                    let home = state.settings.lock().unwrap().home();
+                    let folder = &id[raven_sync::payload::ADOPT_PREFIX.len()..];
+                    let dir = home.join(raven_core::home::folder_name(folder));
+                    match write_ws(&dir, data) {
+                        Ok(true) => {
+                            self.files.lock().unwrap().remove(&dir);
+                            if state.session.info().is_some_and(|i| i.root == dir) {
+                                envs_changed = true;
+                            }
+                            let _ = app.emit("workspaces-changed", ());
+                        }
+                        Ok(false) => {}
+                        Err(e) => eprintln!("raven: sincronizar o workspace {folder}: {e}"),
+                    }
                 }
                 _ => {}
             }
@@ -355,6 +398,122 @@ impl Cloud {
             }
         });
     }
+}
+
+/// Recentes e os da pasta do Raven (para os segredos dos ambientes).
+fn known_workspaces(settings: &crate::settings::Settings) -> Vec<PathBuf> {
+    let mut out = settings.recent.clone();
+    for w in raven_core::home::workspaces(&settings.home()) {
+        if !out.contains(&w.path) {
+            out.push(w.path);
+        }
+    }
+    out
+}
+
+// ----- conteúdo dos workspaces da pasta do Raven -----
+// Cada workspace vira uma seção `ws:<pasta>` com os arquivos de texto (raven.yaml,
+// collections, ambientes). Os `.secret.yaml` ficam de fora: vão cifrados pela seção
+// de segredos. Os arquivos vão numa lista de {p, c} para nenhum nome de arquivo ser
+// confundido com um campo secreto.
+
+const MAX_FILE: u64 = 1024 * 1024;
+
+/// (caminho relativo com `/`, tamanho, modificação em ms) dos arquivos sincronizáveis.
+fn ws_files(root: &Path) -> Vec<(String, u64, u128)> {
+    let mut out = Vec::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for e in rd.flatten() {
+            let p = e.path();
+            let name = e.file_name().to_string_lossy().into_owned();
+            if name.starts_with('.') && name != ".gitignore" {
+                continue;
+            }
+            let Ok(meta) = e.metadata() else { continue };
+            if meta.is_dir() {
+                stack.push(p);
+                continue;
+            }
+            if name.ends_with(".secret.yaml") || meta.len() > MAX_FILE {
+                continue;
+            }
+            let rel = p
+                .strip_prefix(root)
+                .unwrap_or(&p)
+                .to_string_lossy()
+                .replace('\\', "/");
+            let mtime = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_millis());
+            out.push((rel, meta.len(), mtime));
+        }
+    }
+    out.sort();
+    out
+}
+
+fn files_signature(files: &[(String, u64, u128)]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    files.hash(&mut h);
+    h.finish()
+}
+
+fn ws_value(name: &str, root: &Path, files: &[(String, u64, u128)]) -> Value {
+    let list: Vec<Value> = files
+        .iter()
+        .filter_map(|(rel, _, _)| {
+            let c = std::fs::read_to_string(root.join(rel)).ok()?;
+            Some(json!({ "p": rel, "c": c }))
+        })
+        .collect();
+    json!({ "name": name, "files": list })
+}
+
+/// Deixa a pasta igual ao que veio (sem tocar nos .secret.yaml). `true` se mudou algo.
+fn write_ws(dir: &Path, data: &Value) -> std::io::Result<bool> {
+    let Some(list) = data["files"].as_array() else {
+        return Ok(false);
+    };
+    let mut keep = std::collections::HashSet::new();
+    let mut changed = false;
+    for f in list {
+        let (Some(rel), Some(c)) = (f["p"].as_str(), f["c"].as_str()) else {
+            continue;
+        };
+        // Nada de sair da pasta do workspace.
+        let rel_path = Path::new(rel);
+        if rel_path.is_absolute()
+            || rel_path
+                .components()
+                .any(|c| !matches!(c, std::path::Component::Normal(_)))
+        {
+            continue;
+        }
+        keep.insert(rel.to_string());
+        let path = dir.join(rel_path);
+        if std::fs::read_to_string(&path).ok().as_deref() == Some(c) {
+            continue;
+        }
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(&path, c)?;
+        changed = true;
+    }
+    for (rel, _, _) in ws_files(dir) {
+        if !keep.contains(&rel) {
+            let _ = std::fs::remove_file(dir.join(&rel));
+            changed = true;
+        }
+    }
+    Ok(changed)
 }
 
 // ----- workspaces e segredos dos ambientes -----

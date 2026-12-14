@@ -1,7 +1,8 @@
 <script lang="ts">
   import Icon from "$lib/components/Icon.svelte";
   import TreeItem, { drag } from "./TreeItem.svelte";
-  import { store, type View } from "$lib/store.svelte";
+  import { store, type View, type MenuItem } from "$lib/store.svelte";
+  import { newWorkspace } from "$lib/workspace-actions";
   import { api, pickFolder, pickImport } from "$lib/api";
   import { filterTree, countRequests } from "$lib/match";
   import { t, tn } from "$lib/i18n.svelte";
@@ -65,6 +66,24 @@
   const total = $derived(store.tree.reduce((a, n) => a + countRequests(n), 0));
   let rootOver = $state(false);
 
+  /** Os workspaces da pasta do Raven, para trocar com um clique (como no Postman). */
+  async function switchMenu(e: MouseEvent) {
+    const target = e.currentTarget as HTMLElement;
+    const home = await api.ravenHome().catch(() => null);
+    const here = store.workspace?.root;
+    const items: MenuItem[] = (home?.workspaces ?? []).map((w) => ({
+      label: w.name,
+      icon: w.path === here ? "check" : "folder",
+      disabled: w.path === here,
+      run: () => store.openWorkspace(w.path),
+    }));
+    items.push(
+      { label: t("Novo workspace…"), icon: "folder-plus", separator: items.length > 0, run: () => newWorkspace() },
+      { label: t("Todos os workspaces"), icon: "switch", run: () => api.closeWorkspace() },
+    );
+    store.openMenu({ currentTarget: target, clientX: 0, clientY: 0, preventDefault() {}, stopPropagation() {} } as unknown as MouseEvent, items);
+  }
+
   function wsMenu(e: MouseEvent) {
     store.openMenu(e, [
       { label: t("Trocar de workspace"), icon: "switch", run: () => api.closeWorkspace() },
@@ -77,6 +96,11 @@
       { label: t("Documentação"), icon: "book", run: () => store.showDocs("") },
       { label: t("Copiar caminho do workspace"), icon: "copy", separator: true, run: () => navigator.clipboard.writeText(store.workspace?.root ?? "") },
     ]);
+  }
+
+  function endDrag() {
+    rootOver = false;
+    drag.path = drag.over = null;
   }
 
   function onRootDrop(e: DragEvent) {
@@ -97,6 +121,17 @@
     return rest;
   }
 </script>
+
+<!-- Fim de arrasto em qualquer lugar (soltou num item, fora da janela, Esc, ou o item
+     sumiu porque a árvore foi redesenhada): limpa os destaques. O pointermove sem botão
+     é a rede de segurança para quando o WebView não manda dragend. -->
+<svelte:window
+  ondragend={endDrag}
+  ondrop={endDrag}
+  onpointermove={(e) => {
+    if (drag.path !== null && e.buttons === 0) endDrag();
+  }}
+/>
 
 <aside class="sidebar">
   <nav class="views" aria-label={t("Seções")}>
@@ -123,7 +158,7 @@
       <span class="ws-name" data-testid="workspace-name">{store.workspace?.name}</span>
       <span class="ws-path" data-sensitive title={store.workspace?.root}>{shortPath(store.workspace?.root ?? "")}</span>
     </div>
-    <button class="icon" title={t("Trocar de workspace")} onclick={() => api.closeWorkspace()} data-testid="workspace-close"><Icon name="switch" size={16} /></button>
+    <button class="icon" title={t("Trocar de workspace")} onclick={switchMenu} data-testid="workspace-close"><Icon name="switch" size={16} /></button>
     <button class="icon" title={t("Mais ações")} onclick={wsMenu} data-testid="workspace-menu"><Icon name="more" size={16} /></button>
   </div>
 
@@ -186,7 +221,7 @@
 
   <nav
     class="tree"
-    class:root-over={rootOver}
+    class:root-over={rootOver && drag.path !== null}
     aria-label="Collections"
     data-testid="tree"
     ondragover={(e) => {
@@ -195,7 +230,11 @@
         rootOver = drag.over === null;
       }
     }}
-    ondragleave={() => (rootOver = false)}
+    ondragleave={(e) => {
+      // Sair para um filho não é sair da árvore.
+      const to = e.relatedTarget as Node | null;
+      if (!to || !(e.currentTarget as HTMLElement).contains(to)) rootOver = false;
+    }}
     ondrop={onRootDrop}
   >
     {#if tree.length}

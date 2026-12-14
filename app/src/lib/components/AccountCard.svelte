@@ -17,7 +17,8 @@
   const SECTIONS: [CloudSection, string][] = [
     ["appearance", "Aparência e idioma"],
     ["ai", "Ajustes da IA"],
-    ["workspaces", "Lista de workspaces"],
+    ["files", "Workspaces da pasta do Raven (collections e ambientes)"],
+    ["workspaces", "Lista de workspaces recentes"],
     ["secrets", "Segredos das variáveis de ambiente"],
   ];
 

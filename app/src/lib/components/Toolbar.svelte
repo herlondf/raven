@@ -4,7 +4,7 @@
   import Icon from "$lib/components/Icon.svelte";
   import { store } from "$lib/store.svelte";
   import { pickImport } from "$lib/api";
-  import { importAny, open } from "$lib/workspace-actions";
+  import { create, importAny } from "$lib/workspace-actions";
   import { shortcut } from "$lib/keymap";
   import { settingsWin } from "$lib/settings-window.svelte";
   import { t } from "$lib/i18n.svelte";
@@ -31,8 +31,8 @@
       <Icon name="file-plus" size={18} /><span>{t("Nova")}</span>
     </button>
   {:else}
-    <button class="tb" onclick={open} title={t("Abrir workspace…")} data-testid="tb-open">
-      <Icon name="folder-open" size={18} /><span>{t("Abrir")}</span>
+    <button class="tb" onclick={create} title={t("Novo workspace…")} data-testid="tb-open">
+      <Icon name="folder-plus" size={18} /><span>{t("Novo")}</span>
     </button>
   {/if}
   <button class="tb" onclick={() => store.newScratch()} title={tip(t("Nova requisição avulsa"), "new-tab")} data-testid="tb-scratch">

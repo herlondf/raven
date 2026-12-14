@@ -102,6 +102,10 @@ pub struct Merged {
     pub upload: bool,
 }
 
+/// Seções que chegam mesmo sem existir aqui: os workspaces da pasta do Raven
+/// (`ws:<pasta>`). Um workspace criado em outro computador aparece neste.
+pub const ADOPT_PREFIX: &str = "ws:";
+
 /// Mescla por seção: a cópia mais nova vence. `local` tem as seções que
 /// este computador sincroniza; seções sincronizadas que ele não sincroniza
 /// ficam intactas.
@@ -129,6 +133,11 @@ pub fn merge(
                 doc.sections.insert(id.clone(), mine.clone());
                 out.upload = true;
             }
+        }
+    }
+    for (id, theirs) in &doc.sections {
+        if id.starts_with(ADOPT_PREFIX) && !local.contains_key(id) {
+            out.take.insert(id.clone(), theirs.clone());
         }
     }
     match (local_secrets, &doc.secrets) {

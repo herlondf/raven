@@ -17,4 +17,7 @@ export default {
   "Postman (até o zip da conta), OpenAPI, Insomnia, Bruno, HAR": "Postman (even the account zip), OpenAPI, Insomnia, Bruno, HAR",
   "Abrir de outra pasta": "Open from another folder",
   "Um workspace fora da pasta do Raven": "A workspace outside the Raven folder",
+  "Novo workspace…": "New workspace…",
+  "Todos os workspaces": "All workspaces",
+  "Novo": "New",
 } satisfies Record<string, string>;

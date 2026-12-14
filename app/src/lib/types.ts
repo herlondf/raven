@@ -67,6 +67,8 @@ export interface RequestOptions {
   timeout_ms?: number | null;
   follow_redirects?: boolean | null;
   verify_tls?: boolean | null;
+  /** Headers automáticos desligados: "user-agent", "accept-encoding", "connection". */
+  off_headers?: string[];
 }
 
 export interface NetworkConfig {
@@ -502,7 +504,7 @@ export interface Suggestion {
 }
 
 // Conta Google e sincronização dos ajustes.
-export type CloudSection = "appearance" | "ai" | "workspaces" | "secrets";
+export type CloudSection = "appearance" | "ai" | "files" | "workspaces" | "secrets";
 export interface CloudState {
   /** Este build tem o client do Google (login possível). */
   available: boolean;

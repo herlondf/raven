@@ -87,10 +87,25 @@ async fn apply_body(
     Ok(builder)
 }
 
+/// User-Agent que o Raven manda quando a requisição não diz outro.
+pub const USER_AGENT: &str = concat!("Raven/", env!("CARGO_PKG_VERSION"));
+
+/// Headers que o Raven põe sozinho e que dá para desligar por requisição (como o
+/// Postman): nome, valor. Host, Content-Length, Accept e Content-Type também vão,
+/// mas não se desligam. Um header com o mesmo nome na requisição substitui o automático.
+pub const AUTO_HEADERS: &[(&str, &str)] = &[
+    ("user-agent", USER_AGENT),
+    ("accept-encoding", "gzip, deflate, br"),
+    ("connection", "keep-alive"),
+];
+
 /// Cliente padrão do Raven. Crie um só e reaproveite (mantém conexões abertas).
+/// Descomprime gzip, deflate e brotli (e por isso manda Accept-Encoding).
 pub fn client() -> reqwest::Client {
     reqwest::Client::builder()
-        .user_agent(concat!("Raven/", env!("CARGO_PKG_VERSION")))
+        .gzip(true)
+        .brotli(true)
+        .deflate(true)
         .timeout(std::time::Duration::from_secs(60))
         .build()
         .expect("configuração fixa do cliente HTTP")
@@ -126,6 +141,27 @@ pub async fn send(
             HeaderValue::from_str(&value).map_err(|_| Error::InvalidHeader(name.clone()))?;
         has_content_type |= header_name == CONTENT_TYPE;
         builder = builder.header(header_name, header_value);
+    }
+    // Os automáticos que a requisição não trouxe nem desligou. Accept-Encoding
+    // desligado vira "identity" (sem isso o cliente pediria compressão sozinho).
+    for (name, value) in AUTO_HEADERS {
+        if req
+            .headers
+            .keys()
+            .any(|k| k.trim().eq_ignore_ascii_case(name))
+        {
+            continue;
+        }
+        let off = req
+            .options
+            .off_headers
+            .iter()
+            .any(|o| o.eq_ignore_ascii_case(name));
+        match (off, *name) {
+            (true, "accept-encoding") => builder = builder.header(*name, "identity"),
+            (true, _) => {}
+            (false, _) => builder = builder.header(*name, *value),
+        }
     }
 
     if let Some(body) = &req.body {
@@ -373,6 +409,57 @@ mod tests {
         };
         let res = send(&client(), &req, &vars(&[])).await.unwrap();
         assert_eq!(res.status, 200);
+    }
+
+    /// Servidor de uma conexão que devolve, no corpo, os headers que recebeu.
+    async fn cabecalhos() -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = Vec::new();
+            let mut chunk = [0u8; 4096];
+            while !buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                let n = sock.read(&mut chunk).await.unwrap();
+                buf.extend_from_slice(&chunk[..n]);
+            }
+            let head = String::from_utf8_lossy(&buf).to_lowercase();
+            let res = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{head}",
+                head.len()
+            );
+            sock.write_all(res.as_bytes()).await.unwrap();
+        });
+        format!("http://{addr}/")
+    }
+
+    #[tokio::test]
+    async fn headers_automaticos_e_desligados() {
+        let mut req = Request {
+            method: "GET".into(),
+            url: cabecalhos().await,
+            ..Default::default()
+        };
+        let head = send(&client(), &req, &vars(&[])).await.unwrap().body;
+        assert!(
+            head.contains(&format!("user-agent: {}", USER_AGENT.to_lowercase())),
+            "{head}"
+        );
+        assert!(
+            head.contains("accept-encoding: gzip, deflate, br"),
+            "{head}"
+        );
+        assert!(head.contains("connection: keep-alive"), "{head}");
+        req.url = cabecalhos().await;
+        req.options.off_headers = vec!["user-agent".into(), "accept-encoding".into()];
+        req.headers.insert("Connection".into(), "close".into());
+        let head = send(&client(), &req, &vars(&[])).await.unwrap().body;
+        assert!(!head.contains("user-agent:"), "{head}");
+        assert!(head.contains("accept-encoding: identity"), "{head}");
+        assert!(
+            head.contains("connection: close") && !head.contains("keep-alive"),
+            "{head}"
+        );
     }
 }
 

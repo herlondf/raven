@@ -1182,6 +1182,25 @@ pub fn run() {
                         }
                     }
                 }
+                // Como o Postman: o Raven sempre abre num workspace. Sem um para reabrir,
+                // o primeiro da pasta do Raven; com a pasta vazia, cria "Meu workspace".
+                if state.session.info().is_none()
+                    && std::env::var("RAVEN_NO_DEFAULT_WORKSPACE").ok().as_deref() != Some("1")
+                {
+                    let home = state.settings.lock().unwrap().home();
+                    let root = match raven_core::home::workspaces(&home).first() {
+                        Some(w) => Some(w.path.clone()),
+                        None => raven_core::home::create(&home, "Meu workspace")
+                            .map(|w| w.root)
+                            .map_err(|e| eprintln!("raven: workspace padrão: {e}"))
+                            .ok(),
+                    };
+                    if let Some(root) = root
+                        && let Ok(info) = state.session.open_workspace(&root)
+                    {
+                        state.remember_workspace(&info.root);
+                    }
+                }
                 let info = state.apply_mcp().await;
                 if let Some(url) = &info.url {
                     eprintln!("raven: MCP em {url}");

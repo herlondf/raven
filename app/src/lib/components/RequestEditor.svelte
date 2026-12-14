@@ -5,6 +5,7 @@
   import CodeEditor from "./CodeEditor.svelte";
   import Icon from "./Icon.svelte";
   import KeyValueEditor from "./KeyValueEditor.svelte";
+  import AutoHeaders from "./AutoHeaders.svelte";
   import ResponseView from "./ResponseView.svelte";
   import SplitPane from "./SplitPane.svelte";
   import VarInput from "./VarInput.svelte";
@@ -405,6 +406,7 @@
         </div>
       {:else if section === "headers"}
         <div data-sensitive><KeyValueEditor bind:rows={tab.headers} testid="header" /></div>
+        <AutoHeaders bind:tab />
         {#if tab.path && parentOf(tab.path)}
           <p class="hint">{t("Headers da pasta entram quando a requisição não define o mesmo nome.")}</p>
         {/if}

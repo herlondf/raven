@@ -49,6 +49,10 @@ pub struct RequestOptions {
     /// Padrão: verifica (ou o que o workspace disser).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verify_tls: Option<bool>,
+    /// Headers automáticos desligados nesta requisição (nomes em minúsculas):
+    /// `user-agent`, `accept-encoding`, `connection`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub off_headers: Vec<String>,
 }
 
 impl RequestOptions {
