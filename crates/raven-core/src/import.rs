@@ -202,17 +202,26 @@ fn import_dump(
         collections: 0,
         environments: 0,
     };
-    let mut packages = Vec::new();
+    // Pacotes da biblioteca do Postman (pm.require) primeiro: a importação das
+    // collections avisa só dos que faltarem.
+    for (path, text) in &files {
+        let text = text.trim_start_matches('\u{feff}');
+        if (path.contains("packages/") || path.contains("packages\\"))
+            && !is_postman(text)
+            && let Ok(v) = serde_json::from_str::<Value>(text)
+            && let Some(n) = v.get("name").and_then(Value::as_str)
+        {
+            let code = v.get("script").and_then(Value::as_str).unwrap_or_default();
+            let dest = crate::script::package_path(&ws.root, n);
+            if let Some(dir) = dest.parent() {
+                std::fs::create_dir_all(dir).map_err(|e| Error::io(dir, e))?;
+            }
+            std::fs::write(&dest, code).map_err(|e| Error::io(&dest, e))?;
+        }
+    }
     for (path, text) in &files {
         let text = text.trim_start_matches('\u{feff}');
         if !is_postman(text) {
-            // Pacote da biblioteca do Postman (pm.require): o código não roda no Raven.
-            if path.contains("packages/")
-                && let Ok(v) = serde_json::from_str::<Value>(text)
-                && let Some(n) = v.get("name").and_then(Value::as_str)
-            {
-                packages.push(n.to_string());
-            }
             continue;
         }
         let r = crate::postman::import(ws, text, into)
@@ -230,11 +239,6 @@ fn import_dump(
     if rep.collections + rep.environments == 0 {
         return Err(Error::Other(
             "não achei collection nem ambiente do Postman aí dentro".into(),
-        ));
-    }
-    for p in packages {
-        rep.warnings.push(format!(
-            "pacote \"{p}\" (pm.require) não foi importado: o Raven não roda pacotes do Postman"
         ));
     }
     Ok(rep)
@@ -359,7 +363,7 @@ pub fn import_postman_export(home: &Path, path: &Path) -> Result<Vec<ImportedWor
             None => groups.push(("Postman".into(), rest)),
         }
     }
-    // O mais cheio primeiro: é o que abre depois da importação. Pacotes (pm.require) vão junto dele.
+    // O mais cheio primeiro: é o que abre depois da importação. Pacotes (pm.require) vão em todos.
     groups.sort_by_key(|g| std::cmp::Reverse(g.1.len()));
     let packages: Vec<usize> = (0..files.len())
         .filter(|i| files[*i].0.contains("packages/") && !postman.iter().any(|(j, _, _)| j == i))
@@ -367,12 +371,10 @@ pub fn import_postman_export(home: &Path, path: &Path) -> Result<Vec<ImportedWor
 
     std::fs::create_dir_all(home).map_err(|e| Error::io(home, e))?;
     let mut out = Vec::new();
-    for (n, (name, idx)) in groups.into_iter().enumerate() {
+    for (name, idx) in groups {
         let ws = crate::home::create(home, &name)?;
         let mut mine: Vec<(String, String)> = idx.iter().map(|i| files[*i].clone()).collect();
-        if n == 0 {
-            mine.extend(packages.iter().map(|i| files[*i].clone()));
-        }
+        mine.extend(packages.iter().map(|i| files[*i].clone()));
         let report = import_dump(&ws, &name, mine, "")?;
         out.push(ImportedWorkspace {
             path: ws.root.clone(),
@@ -1189,11 +1191,11 @@ environments:
             ("dump", 1, 1, 1)
         );
         assert_eq!(rep.name, "2026-01-01");
-        assert!(
-            rep.warnings.iter().any(|w| w.contains("\"auth\"")),
-            "{:?}",
-            rep.warnings
+        assert_eq!(
+            std::fs::read_to_string(ws.root.join("packages/auth.js")).unwrap(),
+            "module.exports = {}"
         );
+        assert!(rep.warnings.is_empty(), "{:?}", rep.warnings);
         assert_eq!(ws.list_environments().unwrap().len(), 1);
     }
 

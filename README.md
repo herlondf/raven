@@ -16,7 +16,8 @@ Proposta completa: [PROPOSTA.md](./PROPOSTA.md).
 - **Ambientes**: `{{variavel}}` em URL, headers e corpo. Troca com um clique. Segredos ficam em
   `environments/<nome>.secret.yaml`, que o git ignora.
 - **Pré e pós-scripts** em JavaScript (QuickJS embutido): `req`, `res`, `env`, `vars`, `expect`, `test`,
-  `console`, e compatibilidade com `pm.*` do Postman. Sem disco e sem rede; limite de 5 s e 64 MB.
+  `console`, e compatibilidade com o Postman (ver abaixo). Sem disco; rede só por `pm.sendRequest`;
+  limite de 5 s (sem contar a espera da rede) e 64 MB.
 - **Testes e runner**: roda uma pasta inteira em ordem e mostra o relatório. Aceita dados (CSV ou
   JSON: cada linha vira uma volta), atraso entre requisições e parar na primeira falha. Exporta
   relatório HTML e JUnit. Também na linha de comando.
@@ -52,7 +53,17 @@ Proposta completa: [PROPOSTA.md](./PROPOSTA.md).
 - **Rede e cookies**: proxy, CA própria, certificado de cliente (mTLS) por host, timeout e TLS por
   workspace; timeout, redirecionamento e TLS por requisição. Os cookies que os servidores mandam voltam sozinhos, e dá para ver e apagar.
 - **Importar do Postman**: collections v2.x e ambientes. Auth vira header; respostas salvas viram exemplos;
-  o que não tem equivalente vira aviso.
+  o que não tem equivalente vira aviso. Na exportação completa da conta (zip ou pasta), os pacotes da
+  biblioteca do Postman vão para `packages/<nome>.js` em cada workspace criado.
+- **Scripts do Postman**: `pm.*` (environment, collectionVariables, globals, variables, request com
+  `url.getPath()`/`query`/`headers`, response, test, expect, info, `execution.skipRequest()` no pré-script);
+  `pm.sendRequest(url ou objeto, callback)` de verdade, com a configuração de rede do workspace (o callback
+  roda depois do script, como no Postman; `await` também funciona); `pm.require("@time/nome")` carrega
+  `packages/nome.js` como módulo CommonJS. Sintaxe antiga: `responseBody`, `responseCode`, `responseHeaders`,
+  `responseTime`, `tests["..."] = bool`, `postman.set/get/clearEnvironmentVariable`, `postman.*GlobalVariable`,
+  `environment`, `globals`, `request`. `require()` embutido: `crypto-js` (também `CryptoJS`), `lodash` (também
+  `_`), `moment`, `uuid` (`v4`), `atob`, `btoa`, `chai`; e `xml2Json`. As bibliotecas são as originais (MIT),
+  carregadas só quando o script as usa.
 - **Mock server**: responde com os exemplos salvos. `{{base_url}}/users/:id` vira a rota `/users/*`.
   Cada exemplo pode ter regras (parâmetro, query, header ou texto do corpo: `id = 0` responde 404),
   atraso e templates no corpo e nos headers: `{{request.params.id}}`, `{{request.query.x}}`,
@@ -239,7 +250,9 @@ Prioridade das variáveis: workspace < pasta < ambiente < `vars.set` dos scripts
 - Não há build para macOS (precisa de um Mac).
 - Playwright via CDP só funciona no Windows (WebView2). No Linux e no macOS o Tauri usa WebKit.
   Testado aqui só no Linux, com `cage` + `wtype` em vez do Playwright.
-- Scripts não têm `pm.sendRequest`, `pm.cookies`, `CryptoJS` nem `require`. A importação avisa quando aparecem.
+- Scripts não têm `pm.cookies`, `pm.vault`, `pm.visualizer`, `pm.iterationData` nem `setNextRequest`
+  (a importação avisa), nem `cheerio`/`tv4`/`xml2js`. `pm.sendRequest` manda `formdata` só com campos de texto.
+  `globals` do Postman são as variáveis da execução (as mesmas de `collectionVariables`).
 - Auth Digest, AWS e NTLM do Postman não são convertidas (vira aviso); OAuth 2 implicit também não.
 - Certificado de cliente só em PEM com chave sem senha (PKCS#12 não).
 - Webhook de serviço externo precisa de túnel (`cloudflared`, `ngrok`).

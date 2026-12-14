@@ -458,6 +458,17 @@ impl Session {
         opts: &crate::RequestOptions,
         url: &str,
     ) -> Result<reqwest::Client, Error> {
+        self.build_client(opts, url, true)
+    }
+
+    /// `cache = false`: cliente novo, fora do cache (o de `pm.sendRequest`
+    /// roda em outro runtime do tokio e não pode dividir conexões).
+    fn build_client(
+        &self,
+        opts: &crate::RequestOptions,
+        url: &str,
+        cache: bool,
+    ) -> Result<reqwest::Client, Error> {
         let ws = self.workspace().ok();
         let net = ws
             .as_ref()
@@ -486,7 +497,7 @@ impl Session {
             "{follow}|{verify}|{timeout}|{}|{:?}|{}|{:?}",
             net.proxy, ca, net.cookies, identity
         );
-        if let Some(c) = self.clients.lock().unwrap().get(&key) {
+        if cache && let Some(c) = self.clients.lock().unwrap().get(&key) {
             return Ok(c.clone());
         }
         let mut b = reqwest::Client::builder()
@@ -539,7 +550,9 @@ impl Session {
         let c = b
             .build()
             .map_err(|e| Error::Other(format!("cliente HTTP: {e}")))?;
-        self.clients.lock().unwrap().insert(key, c.clone());
+        if cache {
+            self.clients.lock().unwrap().insert(key, c.clone());
+        }
         Ok(c)
     }
 
@@ -1044,6 +1057,19 @@ impl Session {
         };
 
         let request_name = req.name.clone();
+        // pm.sendRequest usa a mesma configuração de rede da requisição.
+        let script_opts = req.options.clone();
+        let http = |call: &script::HttpCall| {
+            let client = self
+                .build_client(&script_opts, &call.url, false)
+                .map_err(|e| e.to_string())?;
+            script::send_blocking(client, call)
+        };
+        let host = script::Host {
+            root: ws.as_ref().map(|w| w.root.as_path()),
+            http: Some(&http),
+        };
+        let skipped = std::sync::atomic::AtomicBool::new(false);
         let run_scripts = |codes: &[String],
                            phase: Phase,
                            sreq: &mut ScriptRequest,
@@ -1056,7 +1082,7 @@ impl Session {
          -> Result<(), Error> {
             for code in codes {
                 let vars = script_vars(runtime);
-                let r = script::run(
+                let r = script::run_with(
                     code,
                     &ScriptInput {
                         phase,
@@ -1067,7 +1093,11 @@ impl Session {
                         env_name: env_name.as_deref(),
                         vars: &vars,
                     },
+                    &host,
                 )?;
+                if r.skip {
+                    skipped.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
                 out.tests.extend(r.tests);
                 out.logs.extend(r.logs);
                 apply(env, &r.env);
@@ -1102,6 +1132,16 @@ impl Session {
         if let Err(e) = pre_result {
             self.commit_changes(ws.as_ref(), env_name.as_deref(), &env_changes, &var_changes)?;
             return Err(e);
+        }
+        if skipped.load(std::sync::atomic::Ordering::Relaxed) {
+            out.logs
+                .push("requisição pulada pelo pré-script (pm.execution.skipRequest)".into());
+            return self.commit_changes(
+                ws.as_ref(),
+                env_name.as_deref(),
+                &env_changes,
+                &var_changes,
+            );
         }
 
         // O pré-script pode ter mudado método, URL, headers e corpo.
@@ -2311,6 +2351,42 @@ mod tests {
         assert!(o.response.is_none());
         assert!(o.error.unwrap().contains("pré-script: parou"));
         assert_eq!(s.runtime_vars()["a"], "1");
+    }
+
+    #[tokio::test]
+    async fn pre_script_com_pacote_send_request_e_skip() {
+        let (s, _) = session_with_ws();
+        let root = s.workspace().unwrap().root;
+        std::fs::create_dir_all(root.join("packages")).unwrap();
+        std::fs::write(
+            root.join("packages/auth.js"),
+            r#"module.exports = { login(cb) {
+                 pm.sendRequest("http://127.0.0.1:1/token", (err) => {
+                   pm.collectionVariables.set("erro", err ? "sim" : "não");
+                   cb();
+                 });
+               } };"#,
+        )
+        .unwrap();
+        let req = Request {
+            url: "http://127.0.0.1:1".into(),
+            scripts: Some(Scripts {
+                pre: Some(
+                    "pm.require('@time/auth').login(() => pm.execution.skipRequest());".into(),
+                ),
+                post: None,
+            }),
+            ..Default::default()
+        };
+        let o = s.send(None, req).await;
+        assert_eq!(o.error, None);
+        assert!(o.response.is_none());
+        assert!(
+            o.logs.iter().any(|l| l.contains("skipRequest")),
+            "{:?}",
+            o.logs
+        );
+        assert_eq!(s.runtime_vars()["erro"], "sim");
     }
 
     #[tokio::test]

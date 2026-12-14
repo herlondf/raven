@@ -26,24 +26,18 @@ pub struct ImportReport {
 
 /// APIs do Postman que o Raven não tem. Script que usa vira aviso.
 const UNSUPPORTED: &[(&str, &str)] = &[
-    (
-        "pm.sendRequest",
-        "pm.sendRequest (requisição dentro do script)",
-    ),
     ("pm.cookies", "pm.cookies"),
     ("pm.iterationData", "pm.iterationData (dados de iteração)"),
     ("pm.visualizer", "pm.visualizer"),
-    ("pm.execution", "pm.execution"),
+    (
+        "pm.execution.setNextRequest",
+        "pm.execution.setNextRequest (fluxo do runner)",
+    ),
     (
         "postman.setNextRequest",
         "postman.setNextRequest (fluxo do runner)",
     ),
     ("pm.vault", "pm.vault"),
-    ("CryptoJS", "CryptoJS"),
-    ("require(", "require()"),
-    ("xml2Json", "xml2Json"),
-    ("tests[", "sintaxe antiga tests[...]"),
-    ("responseBody", "sintaxe antiga responseBody"),
 ];
 
 /// Lê um JSON exportado do Postman e importa no workspace (collection ou ambiente).
@@ -96,7 +90,42 @@ fn import_collection(ws: &Workspace, v: &Value, into: &str) -> Result<ImportRepo
     }
     ws.write_folder_config(&root, &cfg)?;
     import_items(ws, v.get("item"), &root, &name, &mut rep)?;
+    missing_packages(ws, v, &mut rep);
     Ok(rep)
+}
+
+/// `pm.require("pacote")` sem o arquivo em `packages/` vira aviso.
+fn missing_packages(ws: &Workspace, v: &Value, rep: &mut ImportReport) {
+    fn scripts(v: &Value, out: &mut String) {
+        match v {
+            Value::Object(o) => {
+                for (k, x) in o {
+                    match (k.as_str(), x) {
+                        ("exec", Value::Array(lines)) => {
+                            for l in lines.iter().filter_map(Value::as_str) {
+                                out.push_str(l);
+                                out.push('\n');
+                            }
+                        }
+                        ("exec", Value::String(code)) => out.push_str(code),
+                        _ => scripts(x, out),
+                    }
+                }
+            }
+            Value::Array(a) => a.iter().for_each(|x| scripts(x, out)),
+            _ => {}
+        }
+    }
+    let mut code = String::new();
+    scripts(v, &mut code);
+    for name in crate::script::required_packages(&code) {
+        if !crate::script::package_path(&ws.root, &name).exists() {
+            rep.warnings.push(format!(
+                "pacote \"{name}\" (pm.require) não encontrado: coloque o código em packages/{}",
+                crate::script::package_file(&name)
+            ));
+        }
+    }
 }
 
 fn import_items(
@@ -783,7 +812,14 @@ mod tests {
         );
 
         assert!(
-            rep.warnings.iter().any(|w| w.contains("pm.sendRequest")),
+            !rep.warnings.iter().any(|w| w.contains("pm.sendRequest")),
+            "{:?}",
+            rep.warnings
+        );
+        assert!(
+            rep.warnings
+                .iter()
+                .any(|w| w.contains("\"@time/falta\"") && w.contains("packages/falta.js")),
             "{:?}",
             rep.warnings
         );
