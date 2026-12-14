@@ -56,7 +56,7 @@
           "event": [
             {
               "listen": "prerequest",
-              "script": { "exec": ["pm.sendRequest('https://x', () => {});"], "type": "text/javascript" }
+              "script": { "exec": ["pm.sendRequest('https://x', () => {});", "pm.require('@time/falta');"], "type": "text/javascript" }
             }
           ]
         }
