@@ -3562,7 +3562,7 @@ dependencies = [
 
 [[package]]
 name = "raven"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "raven-ai",
  "raven-core",
@@ -3583,7 +3583,7 @@ dependencies = [
 
 [[package]]
 name = "raven-ai"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "regex",
  "reqwest",
@@ -3594,7 +3594,7 @@ dependencies = [
 
 [[package]]
 name = "raven-cli"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "clap",
  "raven-core",
@@ -3604,7 +3604,7 @@ dependencies = [
 
 [[package]]
 name = "raven-core"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "axum",
  "futures-util",
@@ -3631,7 +3631,7 @@ dependencies = [
 
 [[package]]
 name = "raven-mcp"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "axum",
  "getrandom 0.3.4",
@@ -3646,7 +3646,7 @@ dependencies = [
 
 [[package]]
 name = "raven-sync"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "argon2",
  "base64 0.23.1",
