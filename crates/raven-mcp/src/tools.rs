@@ -48,9 +48,9 @@ fn tool(name: &str, title: &str, description: &str, props: Value, required: &[&s
 fn auth_schema() -> Value {
     json!({
         "type": "object",
-        "description": "Autenticação. type: inherit (usa a da pasta), none, bearer {token}, basic {username, password}, api_key {key, value, in: header|query}, oauth2 {grant: client_credentials|password|authorization_code, token_url, client_id, client_secret, scope, username, password, auth_url, redirect_uri}. authorization_code abre o login no navegador de quem usa o app (PKCE) e recebe o código em redirect_uri (padrão http://127.0.0.1:7779/callback; precisa ser 127.0.0.1/localhost); o token é renovado com refresh token. Aceita {{variaveis}}; prefira guardar segredos em variáveis secretas do ambiente.",
+        "description": "Autenticação. type: inherit (usa a da pasta), none, bearer {token}, basic {username, password}, api_key {key, value, in: header|query}, oauth2 {grant: client_credentials|password|authorization_code, token_url, client_id, client_secret, scope, username, password, auth_url, redirect_uri}. authorization_code abre o login no navegador de quem usa o app (PKCE) e recebe o código em redirect_uri (padrão http://127.0.0.1:7779/callback; precisa ser 127.0.0.1/localhost); o token é renovado com refresh token. awsv4 {access_key, secret_key, region, service, session_token} assina com AWS Signature V4; digest {username, password} responde ao desafio do servidor (MD5/SHA-256); oauth1 {consumer_key, consumer_secret, token, token_secret, realm} assina com HMAC-SHA1. Aceita {{variaveis}}; prefira guardar segredos em variáveis secretas do ambiente.",
         "properties": {
-            "type": { "type": "string", "enum": ["inherit", "none", "bearer", "basic", "api_key", "oauth2"] },
+            "type": { "type": "string", "enum": ["inherit", "none", "bearer", "basic", "api_key", "oauth2", "awsv4", "digest", "oauth1"] },
             "token": { "type": "string" },
             "username": { "type": "string" },
             "password": { "type": "string" },
@@ -63,7 +63,16 @@ fn auth_schema() -> Value {
             "token_url": { "type": "string" },
             "client_id": { "type": "string" },
             "client_secret": { "type": "string" },
-            "scope": { "type": "string" }
+            "scope": { "type": "string" },
+            "access_key": { "type": "string" },
+            "secret_key": { "type": "string" },
+            "region": { "type": "string" },
+            "service": { "type": "string", "description": "Serviço AWS: s3, execute-api, lambda..." },
+            "session_token": { "type": "string" },
+            "consumer_key": { "type": "string" },
+            "consumer_secret": { "type": "string" },
+            "token_secret": { "type": "string" },
+            "realm": { "type": "string" }
         },
         "required": ["type"]
     })
@@ -82,7 +91,7 @@ fn request_schema() -> Value {
             "headers": { "type": "object", "additionalProperties": { "type": "string" } },
             "body": {
                 "type": "object",
-                "description": "Só um campo: json (texto), text, form (objeto), multipart (objeto; arquivo = {file: caminho}) ou graphql ({query, variables (JSON em texto)}).",
+                "description": "Só um campo: json (texto), text, form (objeto), multipart (objeto; arquivo = {file: caminho}), binary (caminho de arquivo) ou graphql ({query, variables (JSON em texto)}).",
                 "properties": {
                     "json": { "type": "string" },
                     "graphql": {
@@ -95,7 +104,8 @@ fn request_schema() -> Value {
                     },
                     "text": { "type": "string" },
                     "form": { "type": "object", "additionalProperties": { "type": "string" } },
-                    "multipart": { "type": "object" }
+                    "multipart": { "type": "object" },
+                    "binary": { "type": "string", "description": "Caminho do arquivo enviado como bytes crus (relativo ao workspace ou absoluto); Content-Type pela extensão." }
                 }
             },
             "scripts": {

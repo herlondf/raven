@@ -111,6 +111,23 @@ fn auth_of(bs: &[Block], mode: &str) -> Option<Auth> {
                 redirect_uri: g(&m, "callback_url"),
             })
         }
+        "awsv4" => {
+            let m = p("auth:awsv4");
+            Some(Auth::AwsV4 {
+                access_key: g(&m, "accessKeyId"),
+                secret_key: g(&m, "secretAccessKey"),
+                region: g(&m, "region"),
+                service: g(&m, "service"),
+                session_token: g(&m, "sessionToken"),
+            })
+        }
+        "digest" => {
+            let m = p("auth:digest");
+            Some(Auth::Digest {
+                username: g(&m, "username"),
+                password: g(&m, "password"),
+            })
+        }
         "none" => Some(Auth::None),
         _ => None, // inherit
     }
@@ -362,6 +379,30 @@ pub fn parse_dir(dir: &Path) -> Result<Imported, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn auth_aws_e_digest() {
+        let bs = blocks(
+            "auth:awsv4 {\n  accessKeyId: {{ak}}\n  secretAccessKey: sk\n  sessionToken: \n  service: execute-api\n  region: us-east-1\n  profileName: \n}\n\nauth:digest {\n  username: ana\n  password: {{senha}}\n}\n",
+        );
+        assert_eq!(
+            auth_of(&bs, "awsv4"),
+            Some(Auth::AwsV4 {
+                access_key: "{{ak}}".into(),
+                secret_key: "sk".into(),
+                region: "us-east-1".into(),
+                service: "execute-api".into(),
+                session_token: String::new(),
+            })
+        );
+        assert_eq!(
+            auth_of(&bs, "digest"),
+            Some(Auth::Digest {
+                username: "ana".into(),
+                password: "{{senha}}".into(),
+            })
+        );
+    }
 
     #[test]
     fn collection_do_bruno() {

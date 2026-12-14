@@ -445,10 +445,16 @@ fn convert_body(
             })
         }
         "file" => {
-            rep.warnings.push(format!(
-                "{trail}: corpo do tipo arquivo binário não é suportado; ficou sem corpo"
-            ));
-            None
+            let src = str_at(b, &["file", "src"]).unwrap_or("").to_string();
+            if src.is_empty() {
+                rep.warnings.push(format!(
+                    "{trail}: corpo de arquivo binário sem caminho; escolha o arquivo na aba Corpo"
+                ));
+            }
+            Some(Body {
+                binary: Some(src),
+                ..Default::default()
+            })
         }
         "none" => None,
         other => {
@@ -524,6 +530,33 @@ fn convert_auth(auth: &Value, trail: &str, rep: &mut ImportReport) -> Option<Aut
                 password: param("password"),
                 auth_url: param("authUrl"),
                 redirect_uri: param("redirect_uri"),
+            })
+        }
+        "awsv4" => Some(Auth::AwsV4 {
+            access_key: param("accessKey"),
+            secret_key: param("secretKey"),
+            region: param("region"),
+            service: param("service"),
+            session_token: param("sessionToken"),
+        }),
+        "digest" => Some(Auth::Digest {
+            username: param("username"),
+            password: param("password"),
+        }),
+        "oauth1" => {
+            let method = param("signatureMethod");
+            if !method.is_empty() && method != "HMAC-SHA1" {
+                rep.warnings.push(format!(
+                    "{trail}: auth oauth1 com {method} não é suportada; só HMAC-SHA1"
+                ));
+                return None;
+            }
+            Some(Auth::Oauth1 {
+                consumer_key: param("consumerKey"),
+                consumer_secret: param("consumerSecret"),
+                token: param("token"),
+                token_secret: param("tokenSecret"),
+                realm: param("realm"),
             })
         }
         other => {
@@ -756,6 +789,74 @@ mod tests {
         );
         assert!(
             rep.warnings.iter().any(|w| w.contains("oauth2")),
+            "{:?}",
+            rep.warnings
+        );
+    }
+
+    #[test]
+    fn importa_aws_digest_oauth1_e_binario() {
+        let w = ws();
+        let col = r#"{
+          "info": {"name": "Nuvem", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
+          "item": [
+            {"name": "s3", "request": {"method": "PUT", "url": "https://b.s3.amazonaws.com/x",
+              "auth": {"type": "awsv4", "awsv4": [
+                {"key": "accessKey", "value": "{{ak}}"}, {"key": "secretKey", "value": "{{sk}}"},
+                {"key": "region", "value": "sa-east-1"}, {"key": "service", "value": "s3"},
+                {"key": "sessionToken", "value": "tok"}]},
+              "body": {"mode": "file", "file": {"src": "/tmp/foto.png"}}}},
+            {"name": "digest", "request": {"method": "GET", "url": "http://h/d",
+              "auth": {"type": "digest", "digest": [
+                {"key": "username", "value": "ana"}, {"key": "password", "value": "{{senha}}"},
+                {"key": "realm", "value": "r"}, {"key": "algorithm", "value": "MD5"}]}}},
+            {"name": "twitter", "request": {"method": "GET", "url": "http://h/t",
+              "auth": {"type": "oauth1", "oauth1": [
+                {"key": "consumerKey", "value": "ck"}, {"key": "consumerSecret", "value": "cs"},
+                {"key": "token", "value": "t"}, {"key": "tokenSecret", "value": "ts"},
+                {"key": "signatureMethod", "value": "HMAC-SHA1"}]}}},
+            {"name": "sem arquivo", "request": {"method": "POST", "url": "http://h/f",
+              "body": {"mode": "file", "file": {}}}}
+          ]}"#;
+        let rep = import(&w, col, "").unwrap();
+        let s3 = w.read_request("nuvem/s3.yaml").unwrap();
+        assert_eq!(
+            s3.auth,
+            Some(Auth::AwsV4 {
+                access_key: "{{ak}}".into(),
+                secret_key: "{{sk}}".into(),
+                region: "sa-east-1".into(),
+                service: "s3".into(),
+                session_token: "tok".into(),
+            })
+        );
+        assert_eq!(s3.body.unwrap().binary.as_deref(), Some("/tmp/foto.png"));
+        assert_eq!(
+            w.read_request("nuvem/digest.yaml").unwrap().auth,
+            Some(Auth::Digest {
+                username: "ana".into(),
+                password: "{{senha}}".into(),
+            })
+        );
+        assert_eq!(
+            w.read_request("nuvem/twitter.yaml").unwrap().auth,
+            Some(Auth::Oauth1 {
+                consumer_key: "ck".into(),
+                consumer_secret: "cs".into(),
+                token: "t".into(),
+                token_secret: "ts".into(),
+                realm: String::new(),
+            })
+        );
+        assert!(
+            rep.warnings
+                .iter()
+                .any(|w| w.contains("binário sem caminho")),
+            "{:?}",
+            rep.warnings
+        );
+        assert!(
+            !rep.warnings.iter().any(|w| w.contains("não é suportad")),
             "{:?}",
             rep.warnings
         );

@@ -273,12 +273,20 @@ impl Session {
             }
             None => {}
         }
-        req.auth = None;
+        // Assinadas no envio (SigV4, Digest, OAuth 1): ficam, para o código gerado.
+        req.auth = req
+            .auth
+            .take()
+            .filter(crate::Auth::signs_request)
+            .map(|a| crate::auth::with_vars(&a, &vars));
         let r = |s: &str| resolve_vars(s, &vars);
         req.url = r(req.url.trim());
         req.headers = req.headers.iter().map(|(k, v)| (r(k), r(v))).collect();
         if let Some(b) = &mut req.body {
-            for t in [&mut b.json, &mut b.text].into_iter().flatten() {
+            for t in [&mut b.json, &mut b.text, &mut b.binary]
+                .into_iter()
+                .flatten()
+            {
                 *t = r(t);
             }
             if let Some(f) = &mut b.form {
@@ -1593,6 +1601,12 @@ fn body_text(body: &Option<Body>) -> Option<String> {
 }
 
 fn absolutize_files(body: &mut Body, root: &Path) {
+    if let Some(file) = &mut body.binary
+        && !file.contains("{{")
+        && Path::new(file).is_relative()
+    {
+        *file = root.join(&*file).display().to_string();
+    }
     if let Some(parts) = &mut body.multipart {
         for part in parts.values_mut() {
             if let Part::File { file } = part
@@ -1728,6 +1742,64 @@ mod tests {
         s.clear_oauth_tokens();
         let third = s.send_path(&p).await.unwrap();
         assert_ne!(auth_of(&first), auth_of(&third));
+    }
+
+    #[tokio::test]
+    async fn aws_herdada_da_pasta_e_corpo_binario_relativo() {
+        let (s, _) = session_with_ws();
+        let base = echo_server().await;
+        s.save_environment(&env(
+            "dev",
+            &[("base_url", &base, false), ("sk", "segredo", true)],
+        ))
+        .unwrap();
+        s.set_active_environment(Some("dev")).unwrap();
+        let root = s.workspace().unwrap().root.clone();
+        std::fs::create_dir_all(root.join("dados")).unwrap();
+        std::fs::write(root.join("dados/a.json"), br#"{"ok":1}"#).unwrap();
+        let api = s.create_folder("", "aws").unwrap();
+        let cfg = FolderConfig {
+            auth: Some(crate::Auth::AwsV4 {
+                access_key: "AKID".into(),
+                secret_key: "{{sk}}".into(),
+                region: "us-east-1".into(),
+                service: "execute-api".into(),
+                session_token: String::new(),
+            }),
+            ..Default::default()
+        };
+        s.save_folder_config(&api, &cfg).unwrap();
+        let req = Request {
+            name: "up".into(),
+            method: "PUT".into(),
+            url: "{{base_url}}/eco".into(),
+            body: Some(Body {
+                binary: Some("dados/a.json".into()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let p = s.create_request(&api, &req).unwrap();
+        let o = s.send_path(&p).await.unwrap();
+        assert_eq!(o.error, None);
+        let echo: serde_json::Value = serde_json::from_str(&o.response.unwrap().body).unwrap();
+        let auth = echo["headers"]["authorization"].as_str().unwrap();
+        assert!(
+            auth.starts_with("AWS4-HMAC-SHA256 Credential=AKID/")
+                && auth.contains("/us-east-1/execute-api/aws4_request")
+                && auth.contains("SignedHeaders=content-type;host;x-amz-date,"),
+            "{auth}"
+        );
+        assert_eq!(echo["headers"]["content-type"], "application/json");
+        assert_eq!(echo["body"], r#"{"ok":1}"#);
+
+        let code = s.generate_code(Some(&p), req, "curl").await.unwrap();
+        assert!(
+            code.contains("--aws-sigv4 aws:amz:us-east-1:execute-api")
+                && code.contains("--user AKID:segredo")
+                && code.contains("--data-binary @dados/a.json"),
+            "{code}"
+        );
     }
 
     #[tokio::test]

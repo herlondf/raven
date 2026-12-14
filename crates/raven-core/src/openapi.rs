@@ -171,6 +171,10 @@ fn security_auth(root: &Value, scheme_name: &str, warnings: &mut Vec<String>) ->
             username: "{{usuario}}".into(),
             password: "{{senha}}".into(),
         },
+        ("http", "digest") => Auth::Digest {
+            username: "{{usuario}}".into(),
+            password: "{{senha}}".into(),
+        },
         ("apiKey", _) => match s(sc, "in") {
             "header" | "query" => Auth::ApiKey {
                 key: s(sc, "name").into(),
@@ -267,7 +271,7 @@ pub fn parse(v: &Value) -> Result<Imported, Error> {
         if let Some(a) = &imp.root.config.auth {
             let needs = match a {
                 Auth::Bearer { .. } => "token",
-                Auth::Basic { .. } => "usuario e senha",
+                Auth::Basic { .. } | Auth::Digest { .. } => "usuario e senha",
                 Auth::ApiKey { .. } => "api_key",
                 _ => "client_id e client_secret",
             };
@@ -790,6 +794,13 @@ pub fn export(title: &str, server: &str, reqs: &[(String, Request)]) -> (String,
                 security_schemes
                     .insert("basic".into(), json!({ "type": "http", "scheme": "basic" }));
                 op["security"] = json!([{ "basic": [] }]);
+            }
+            Some(Auth::Digest { .. }) => {
+                security_schemes.insert(
+                    "digest".into(),
+                    json!({ "type": "http", "scheme": "digest" }),
+                );
+                op["security"] = json!([{ "digest": [] }]);
             }
             Some(Auth::ApiKey { key, location, .. }) => {
                 let place = if *location == ApiKeyIn::Query {

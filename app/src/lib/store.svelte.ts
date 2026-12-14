@@ -68,6 +68,8 @@ export interface Tab {
   bodyText: string;
   form: Row[];
   multipart: PartRow[];
+  /** Caminho do arquivo do corpo binário. */
+  binaryFile: string;
   pre: string;
   post: string;
   /** `null` = herda da pasta. */
@@ -167,7 +169,7 @@ export function toRequest(t: Tab): Request {
       if (p.key.trim()) parts[p.key.trim()] = p.file ? { file: p.value } : p.value;
     }
     req.body = { multipart: parts };
-  }
+  } else if (t.bodyMode === "binary") req.body = { binary: t.binaryFile };
   const scripts: { pre?: string; post?: string } = {};
   if (t.pre.trim()) scripts.pre = t.pre;
   if (t.post.trim()) scripts.post = t.post;
@@ -194,6 +196,7 @@ function tabFrom(path: string | null, req: Request, saved = true): Tab {
   else if (b.form != null) bodyMode = "form";
   else if (b.multipart != null) bodyMode = "multipart";
   else if (b.graphql != null) bodyMode = "graphql";
+  else if (b.binary != null) bodyMode = "binary";
   const t: Tab = {
     id: newId(),
     path,
@@ -209,6 +212,7 @@ function tabFrom(path: string | null, req: Request, saved = true): Tab {
     multipart: Object.entries(b.multipart ?? {}).map(([key, v]) =>
       typeof v === "string" ? { key, value: v, file: false } : { key, value: v.file, file: true },
     ),
+    binaryFile: b.binary ?? "",
     pre: req.scripts?.pre ?? "",
     post: req.scripts?.post ?? "",
     auth: req.auth ? JSON.parse(JSON.stringify(req.auth)) : null,

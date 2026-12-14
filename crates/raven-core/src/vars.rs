@@ -83,7 +83,7 @@ fn dynamic_value(name: &str) -> Option<String> {
 }
 
 /// `2026-12-08T14:05:09.123Z` (ou só a data), sem depender de crate de datas.
-fn iso(secs: u64, millis: u32, time: bool) -> String {
+pub(crate) fn iso(secs: u64, millis: u32, time: bool) -> String {
     let days = (secs / 86_400) as i64;
     let rem = secs % 86_400;
     // Dias desde 1970 para ano/mês/dia (algoritmo de Howard Hinnant).

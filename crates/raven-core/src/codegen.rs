@@ -2,7 +2,7 @@
 //! (requests), Go (net/http) e Rust (reqwest). Recebe a requisição já pronta
 //! (variáveis trocadas, headers da pasta e auth aplicados).
 
-use crate::{Body, Error, Part, Request};
+use crate::{Auth, Body, Error, Part, Request};
 
 pub const LANGS: &[(&str, &str)] = &[
     ("curl", "cURL"),
@@ -13,14 +13,38 @@ pub const LANGS: &[(&str, &str)] = &[
 ];
 
 pub fn generate(req: &Request, lang: &str) -> Result<String, Error> {
-    Ok(match lang {
+    let code = match lang {
         "curl" => curl(req),
         "fetch" => fetch(req),
         "python" => python(req),
         "go" => go(req),
         "rust" => rust(req),
         other => return Err(Error::Other(format!("linguagem desconhecida: {other}"))),
+    };
+    // Auth que o Raven assina no envio: o código não reproduz a assinatura
+    // (no curl, SigV4 e Digest têm opção própria).
+    let note = match &req.auth {
+        Some(Auth::AwsV4 { .. }) if lang != "curl" => Some("AWS Signature V4"),
+        Some(Auth::Digest { .. }) if lang != "curl" => Some("Digest"),
+        Some(Auth::Oauth1 { .. }) => Some("OAuth 1.0a"),
+        _ => None,
+    };
+    Ok(match note {
+        Some(n) => {
+            let c = if matches!(lang, "curl" | "python") {
+                "#"
+            } else {
+                "//"
+            };
+            format!("{c} Auth {n}: o Raven assina no envio; acrescente a assinatura aqui.\n{code}")
+        }
+        None => code,
     })
+}
+
+/// Caminho do arquivo do corpo binário.
+fn binary(req: &Request) -> Option<&str> {
+    req.body.as_ref()?.binary.as_deref()
 }
 
 /// Corpo como texto e o Content-Type que ele pede (se a requisição não tiver um).
@@ -61,6 +85,13 @@ fn headers_with_type(req: &Request) -> Vec<(String, String)> {
     {
         h.push(("Content-Type".into(), ctype.into()));
     }
+    if let Some(f) = binary(req)
+        && !h
+            .iter()
+            .any(|(k, _)| k.eq_ignore_ascii_case("content-type"))
+    {
+        h.push(("Content-Type".into(), crate::model::mime_for(f)));
+    }
     h
 }
 
@@ -88,9 +119,39 @@ fn sh(s: &str) -> String {
 fn curl(req: &Request) -> String {
     let m = method(req);
     let mut parts = vec![format!("curl {}", sh(&req.url))];
-    let has_body = body_text(&req.body).is_some() || multipart(req).is_some();
+    let has_body =
+        body_text(&req.body).is_some() || multipart(req).is_some() || binary(req).is_some();
     if m != "GET" && !(m == "POST" && has_body) {
         parts.push(format!("-X {m}"));
+    }
+    match &req.auth {
+        Some(Auth::AwsV4 {
+            access_key,
+            secret_key,
+            region,
+            service,
+            session_token,
+        }) => {
+            parts.push(format!(
+                "--aws-sigv4 {}",
+                sh(&format!("aws:amz:{region}:{service}"))
+            ));
+            parts.push(format!(
+                "--user {}",
+                sh(&format!("{access_key}:{secret_key}"))
+            ));
+            if !session_token.is_empty() {
+                parts.push(format!(
+                    "-H {}",
+                    sh(&format!("X-Amz-Security-Token: {session_token}"))
+                ));
+            }
+        }
+        Some(Auth::Digest { username, password }) => {
+            parts.push("--digest".into());
+            parts.push(format!("-u {}", sh(&format!("{username}:{password}"))));
+        }
+        _ => {}
     }
     let skip_ctype = multipart(req).is_some();
     for (k, v) in headers_with_type(req) {
@@ -101,6 +162,9 @@ fn curl(req: &Request) -> String {
     }
     if let Some((b, _)) = body_text(&req.body) {
         parts.push(format!("--data-raw {}", sh(&b)));
+    }
+    if let Some(f) = binary(req) {
+        parts.push(format!("--data-binary {}", sh(&format!("@{f}"))));
     }
     if let Some(mp) = multipart(req) {
         for (k, p) in mp {
@@ -149,6 +213,8 @@ fn fetch(req: &Request) -> String {
         }
         out.push('\n');
         opts.push("  body: form,".into());
+    } else if let Some(f) = binary(req) {
+        opts.push(format!("  body: fileInput.files[0], // {f}"));
     } else if let Some((b, ctype)) = body_text(&req.body) {
         if ctype == "application/json" {
             opts.push(format!("  body: JSON.stringify({b}),"));
@@ -208,6 +274,9 @@ fn python(req: &Request) -> String {
         args.push("data=data".into());
     } else if let Some(t) = b.and_then(|b| b.text.as_ref()) {
         out.push_str(&format!("data = {}\n", py(t)));
+        args.push("data=data".into());
+    } else if let Some(f) = binary(req) {
+        out.push_str(&format!("data = open({}, \"rb\")\n", py(f)));
         args.push("data=data".into());
     } else if let Some(mp) = multipart(req) {
         let (mut files, mut data) = (Vec::new(), Vec::new());
@@ -293,6 +362,13 @@ fn go(req: &Request) -> String {
         }
         pre.push_str("\tw.Close()\n\n");
         "&buf".to_string()
+    } else if let Some(f) = binary(req) {
+        imports.push("\"os\"");
+        pre.push_str(&format!(
+            "\tf, err := os.Open({})\n\tif err != nil {{\n\t\tpanic(err)\n\t}}\n\tdefer f.Close()\n\n",
+            go_str(f)
+        ));
+        "f".to_string()
     } else if let Some((b, _)) = body_text(&req.body) {
         imports.push("\"strings\"");
         format!("strings.NewReader({})", go_str(&b))
@@ -379,6 +455,8 @@ fn rust(req: &Request) -> String {
         out.push_str(&f);
         out.push_str(";\n");
         chain.push("        .multipart(form)".into());
+    } else if let Some(f) = binary(req) {
+        chain.push(format!("        .body(std::fs::read({})?)", rs(f)));
     } else if let Some((b, _)) = body_text(&req.body) {
         chain.push(format!("        .body({})", rs(&b)));
     }
@@ -435,6 +513,46 @@ mod tests {
         assert_eq!(back.headers["Authorization"], "Bearer abc");
         let j: serde_json::Value = serde_json::from_str(&back.body.unwrap().json.unwrap()).unwrap();
         assert_eq!(j["nome"], "Ana d'Arc");
+    }
+
+    #[test]
+    fn binario_e_auth_assinada() {
+        let req = Request {
+            method: "PUT".into(),
+            url: "https://b.s3.amazonaws.com/f.png".into(),
+            body: Some(Body {
+                binary: Some("/tmp/f.png".into()),
+                ..Default::default()
+            }),
+            auth: Some(Auth::AwsV4 {
+                access_key: "AK".into(),
+                secret_key: "SK".into(),
+                region: "us-east-1".into(),
+                service: "s3".into(),
+                session_token: String::new(),
+            }),
+            ..Default::default()
+        };
+        let c = generate(&req, "curl").unwrap();
+        assert!(c.contains("--aws-sigv4 aws:amz:us-east-1:s3"), "{c}");
+        assert!(c.contains("--user AK:SK"), "{c}");
+        assert!(c.contains("--data-binary @/tmp/f.png"), "{c}");
+        assert!(c.contains("Content-Type: image/png"), "{c}");
+        let p = generate(&req, "python").unwrap();
+        assert!(p.starts_with("# Auth AWS Signature V4"), "{p}");
+        assert!(p.contains("data = open(\"/tmp/f.png\", \"rb\")"), "{p}");
+        for lang in ["fetch", "go", "rust"] {
+            assert!(generate(&req, lang).unwrap().contains("f.png"), "{lang}");
+        }
+        let d = Request {
+            auth: Some(Auth::Digest {
+                username: "ana".into(),
+                password: "x".into(),
+            }),
+            ..Default::default()
+        };
+        let c = generate(&d, "curl").unwrap();
+        assert!(c.contains("--digest") && c.contains("-u ana:x"), "{c}");
     }
 
     #[test]

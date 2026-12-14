@@ -19,6 +19,8 @@ export interface Body {
   form?: Record<string, string>;
   multipart?: Record<string, PartValue>;
   graphql?: { query: string; variables?: string; operation_name?: string };
+  /** Arquivo enviado como bytes crus (relativo ao workspace ou absoluto). */
+  binary?: string;
 }
 
 export interface Scripts {
@@ -59,6 +61,23 @@ export type Auth =
       password?: string;
       auth_url?: string;
       redirect_uri?: string;
+    }
+  | {
+      type: "awsv4";
+      access_key: string;
+      secret_key: string;
+      region: string;
+      service: string;
+      session_token?: string;
+    }
+  | { type: "digest"; username: string; password: string }
+  | {
+      type: "oauth1";
+      consumer_key: string;
+      consumer_secret: string;
+      token?: string;
+      token_secret?: string;
+      realm?: string;
     };
 
 export type AuthType = Auth["type"];
@@ -413,7 +432,33 @@ export interface Row {
   value: string;
 }
 
-export type BodyMode = "none" | "json" | "text" | "form" | "multipart" | "graphql";
+export type BodyMode = "none" | "json" | "text" | "form" | "multipart" | "graphql" | "binary";
+
+/** Content-Type pela extensão do arquivo (o mesmo palpite do núcleo, nos tipos mais comuns). */
+export function mimeFor(path: string): string {
+  const ext = path.split(/[\\/]/).pop()?.split(".").slice(1).pop()?.toLowerCase() ?? "";
+  const known: Record<string, string> = {
+    json: "application/json",
+    xml: "text/xml",
+    txt: "text/plain",
+    csv: "text/csv",
+    html: "text/html",
+    htm: "text/html",
+    pdf: "application/pdf",
+    zip: "application/zip",
+    gz: "application/gzip",
+    png: "image/png",
+    jpg: "image/jpeg",
+    jpeg: "image/jpeg",
+    gif: "image/gif",
+    webp: "image/webp",
+    svg: "image/svg+xml",
+    mp3: "audio/mpeg",
+    mp4: "video/mp4",
+    wav: "audio/wav",
+  };
+  return known[ext] ?? "application/octet-stream";
+}
 
 export const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "WS", "SSE"];
 

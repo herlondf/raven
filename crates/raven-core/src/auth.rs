@@ -115,6 +115,10 @@ pub async fn apply(
     let r = |s: &str| resolve_vars(s, vars);
     match auth {
         Auth::Inherit | Auth::None => {}
+        // Assinadas no envio (`http::send`), quando URL, headers e corpo estão prontos.
+        Auth::AwsV4 { .. } | Auth::Digest { .. } | Auth::Oauth1 { .. } => {
+            req.auth = Some(auth.clone());
+        }
         Auth::Bearer { token } => set_header(req, "Authorization", format!("Bearer {}", r(token))),
         Auth::Basic { username, password } => {
             let pair = format!("{}:{}", r(username), r(password));
@@ -443,6 +447,22 @@ async fn fetch_token(
         ttl: Duration::from_secs(ttl),
         refresh: v["refresh_token"].as_str().map(String::from),
     })
+}
+
+/// A mesma auth com as `{{variáveis}}` trocadas em todos os campos.
+pub fn with_vars(auth: &Auth, vars: &HashMap<String, String>) -> Auth {
+    fn walk(v: &mut serde_json::Value, vars: &HashMap<String, String>) {
+        match v {
+            serde_json::Value::String(s) => *s = resolve_vars(s, vars),
+            serde_json::Value::Object(m) => m.values_mut().for_each(|x| walk(x, vars)),
+            _ => {}
+        }
+    }
+    let Ok(mut v) = serde_json::to_value(auth) else {
+        return auth.clone();
+    };
+    walk(&mut v, vars);
+    serde_json::from_value(v).unwrap_or_else(|_| auth.clone())
 }
 
 fn set_header(req: &mut Request, name: &str, value: String) {

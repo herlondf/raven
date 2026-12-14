@@ -131,6 +131,11 @@ fn auth_text(a: &Auth) -> Option<String> {
                 format!("OAuth 2 ({g}), escopo `{scope}`")
             }
         }
+        Auth::AwsV4 {
+            region, service, ..
+        } => format!("AWS Signature V4 (`{service}`, região `{region}`)"),
+        Auth::Digest { .. } => "Digest (usuário e senha)".into(),
+        Auth::Oauth1 { .. } => "OAuth 1.0a (HMAC-SHA1)".into(),
     })
 }
 

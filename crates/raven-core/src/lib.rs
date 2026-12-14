@@ -25,6 +25,7 @@ pub mod report;
 pub mod script;
 mod servers;
 pub mod session;
+pub mod sign;
 pub mod stream;
 pub mod suggest;
 mod vars;

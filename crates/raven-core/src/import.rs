@@ -727,6 +727,24 @@ fn insomnia_auth(a: &Value) -> Option<Auth> {
             auth_url: v("authorizationUrl"),
             redirect_uri: v("redirectUrl"),
         }),
+        "digest" => Some(Auth::Digest {
+            username: v("username"),
+            password: v("password"),
+        }),
+        "iam" => Some(Auth::AwsV4 {
+            access_key: v("accessKeyId"),
+            secret_key: v("secretAccessKey"),
+            region: v("region"),
+            service: v("service"),
+            session_token: v("sessionToken"),
+        }),
+        "oauth1" if matches!(s(a, "signatureMethod"), "" | "HMAC-SHA1") => Some(Auth::Oauth1 {
+            consumer_key: v("consumerKey"),
+            consumer_secret: v("consumerSecret"),
+            token: v("tokenKey"),
+            token_secret: v("tokenSecret"),
+            realm: v("realm"),
+        }),
         "none" => Some(Auth::None),
         _ => None,
     }
@@ -844,6 +862,11 @@ fn insomnia_request(r: &Value, warnings: &mut Vec<String>) -> Request {
                 ..Default::default()
             });
         }
+    } else if !s(b, "fileName").is_empty() {
+        req.body = Some(Body {
+            binary: Some(s(b, "fileName").into()),
+            ..Default::default()
+        });
     } else {
         req.body = body_from(mime, &insomnia_vars(s(b, "text")));
     }
@@ -1040,6 +1063,30 @@ mod tests {
         );
         assert_eq!(r.examples[0].status, 201);
         assert!(imp.warnings[0].starts_with("1 entrada"));
+    }
+
+    #[test]
+    fn insomnia_auth_extra_e_binario() {
+        let a = serde_json::json!({"type": "iam", "accessKeyId": "ak", "secretAccessKey": "{{ _.sk }}",
+            "region": "us-east-1", "service": "s3", "sessionToken": ""});
+        assert_eq!(
+            insomnia_auth(&a),
+            Some(Auth::AwsV4 {
+                access_key: "ak".into(),
+                secret_key: "{{sk}}".into(),
+                region: "us-east-1".into(),
+                service: "s3".into(),
+                session_token: String::new(),
+            })
+        );
+        let a = serde_json::json!({"type": "digest", "username": "u", "password": "p"});
+        assert!(matches!(insomnia_auth(&a), Some(Auth::Digest { .. })));
+        let a = serde_json::json!({"type": "oauth1", "signatureMethod": "RSA-SHA1"});
+        assert_eq!(insomnia_auth(&a), None);
+        let r = serde_json::json!({"method": "PUT", "url": "http://h",
+            "body": {"mimeType": "application/octet-stream", "fileName": "/tmp/a.bin"}});
+        let req = insomnia_request(&r, &mut Vec::new());
+        assert_eq!(req.body.unwrap().binary.as_deref(), Some("/tmp/a.bin"));
     }
 
     #[test]

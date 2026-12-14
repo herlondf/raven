@@ -133,8 +133,7 @@ pub fn mask_values<N: AsRef<str>, V: AsRef<str>>(text: &str, values: &[(N, V)]) 
 }
 
 /// Cabeçalhos cujo valor é uma credencial.
-const SECRET_HEADERS: &str =
-    "authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-auth-token";
+const SECRET_HEADERS: &str = "authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-auth-token|x-amz-security-token";
 
 /// `Nome: valor` no começo de uma linha.
 static HEADER_LINE: LazyLock<Regex> = LazyLock::new(|| {
@@ -153,7 +152,7 @@ static JSON_FIELD: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 /// Mascara o valor dos cabeçalhos Authorization, Proxy-Authorization,
-/// Cookie, Set-Cookie, X-Api-Key e X-Auth-Token: em linhas `Nome: valor`
+/// Cookie, Set-Cookie, X-Api-Key, X-Auth-Token e X-Amz-Security-Token: em linhas `Nome: valor`
 /// (sem diferença entre maiúsculas e minúsculas) e em campos JSON
 /// `"authorization": "…"`.
 pub fn mask_headers(text: &str) -> String {

@@ -15,7 +15,7 @@
   import { ui } from "$lib/ui.svelte";
   import { api, pickAnyFile } from "$lib/api";
   import { methodColor, parentOf, prettyJson } from "$lib/format";
-  import { METHODS, streamKind, type Auth, type BodyMode, type Row } from "$lib/types";
+  import { METHODS, mimeFor, streamKind, type Auth, type BodyMode, type Row } from "$lib/types";
   import { parseQuery, pathParams, withQuery } from "$lib/query";
   import AuthEditor from "./AuthEditor.svelte";
   import { tick, untrack } from "svelte";
@@ -131,7 +131,7 @@
     api.inheritedAuth(p).then((a) => (inheritedAuth = a)).catch(() => (inheritedAuth = null));
   });
   const authLabel = $derived(
-    tab.auth ? ({ none: t("nenhuma"), bearer: "bearer", basic: "basic", api_key: "api key", oauth2: "oauth2", inherit: "" })[tab.auth.type] : inheritedAuth ? t("herdada") : "",
+    tab.auth ? ({ none: t("nenhuma"), bearer: "bearer", basic: "basic", api_key: "api key", oauth2: "oauth2", awsv4: "aws", digest: "digest", oauth1: "oauth1", inherit: "" })[tab.auth.type] : inheritedAuth ? t("herdada") : "",
   );
   let scriptPhase = $state<"pre" | "post">("post");
 
@@ -197,6 +197,7 @@
     ["form", "Form"],
     ["multipart", "Multipart"],
     ["graphql", "GraphQL"],
+    ["binary", "Arquivo (binário)"],
   ];
 
   let sectionEl = $state<HTMLElement | null>(null);
@@ -265,6 +266,11 @@
         scriptPhase = "post";
       },
     });
+  }
+
+  async function pickBinaryFile() {
+    const f = await pickAnyFile(t("Escolher arquivo"));
+    if (f) tab.binaryFile = f;
   }
 
   async function pickPartFile(i: number) {
@@ -432,6 +438,14 @@
             <KeyValueEditor bind:rows={tab.form} testid="form" />
           {:else if tab.bodyMode === "graphql"}
             <GraphqlBody {tab} />
+          {:else if tab.bodyMode === "binary"}
+            <div class="parts" data-testid="binary-body">
+              <div class="binary">
+                <input class="field mono" placeholder={t("Caminho do arquivo")} bind:value={tab.binaryFile} data-testid="binary-path" />
+                <button class="btn" onclick={pickBinaryFile} data-testid="binary-pick">{t("Escolher arquivo")}</button>
+              </div>
+              <p class="hint">{t("Vai como bytes crus. Content-Type pela extensão ({type}), a não ser que a requisição tenha um.", { type: mimeFor(tab.binaryFile) })} {t("Caminho relativo vale a partir da pasta do workspace.")}</p>
+            </div>
           {:else}
             <div class="parts" data-testid="multipart">
               {#each tab.multipart as part, i (i)}
@@ -764,6 +778,13 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
+  }
+
+  .binary {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 6px;
+    align-items: center;
   }
 
   .part {

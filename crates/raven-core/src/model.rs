@@ -108,6 +108,50 @@ pub enum Auth {
         #[serde(default, skip_serializing_if = "String::is_empty")]
         redirect_uri: String,
     },
+    /// AWS Signature V4. A assinatura é feita no envio, sobre a requisição final.
+    #[serde(rename = "awsv4")]
+    AwsV4 {
+        #[serde(default)]
+        access_key: String,
+        #[serde(default)]
+        secret_key: String,
+        #[serde(default)]
+        region: String,
+        #[serde(default)]
+        service: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        session_token: String,
+    },
+    /// HTTP Digest (RFC 7616: MD5 e SHA-256, qop=auth). Responde ao 401 do servidor.
+    Digest {
+        #[serde(default)]
+        username: String,
+        #[serde(default)]
+        password: String,
+    },
+    /// OAuth 1.0a com HMAC-SHA1, no header `Authorization`.
+    Oauth1 {
+        #[serde(default)]
+        consumer_key: String,
+        #[serde(default)]
+        consumer_secret: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        token: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        token_secret: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        realm: String,
+    },
+}
+
+impl Auth {
+    /// Assinada no envio, sobre a requisição final (URL, headers e corpo prontos).
+    pub fn signs_request(&self) -> bool {
+        matches!(
+            self,
+            Auth::AwsV4 { .. } | Auth::Digest { .. } | Auth::Oauth1 { .. }
+        )
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -150,6 +194,18 @@ pub struct Body {
     /// Operação GraphQL; vai como JSON `{query, variables}`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub graphql: Option<GraphQl>,
+    /// Arquivo enviado como bytes crus. Caminho relativo vale a partir do
+    /// workspace; aceita `{{variáveis}}`. Content-Type pela extensão.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub binary: Option<String>,
+}
+
+/// Content-Type pela extensão do arquivo (`application/octet-stream` se não souber).
+pub fn mime_for(path: &str) -> String {
+    mime_guess::from_path(path)
+        .first_raw()
+        .unwrap_or("application/octet-stream")
+        .to_string()
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

@@ -5,6 +5,7 @@
   import Icon from "./Icon.svelte";
   import { getVersion } from "@tauri-apps/api/app";
   import type { Tab } from "$lib/store.svelte";
+  import { mimeFor } from "$lib/types";
   import { t } from "$lib/i18n.svelte";
 
   let { tab = $bindable() }: { tab: Tab } = $props();
@@ -21,8 +22,15 @@
   const autos = $derived.by((): Auto[] => {
     const list: Auto[] = [];
     const a = tab.auth;
-    if (a?.type === "bearer" || a?.type === "basic" || a?.type === "oauth2")
+    if (a?.type === "bearer" || a?.type === "basic" || a?.type === "oauth2" || a?.type === "awsv4" || a?.type === "oauth1")
       list.push({ name: "Authorization", value: CALC, why: t("Vem da aba Auth.") });
+    else if (a?.type === "digest")
+      list.push({ name: "Authorization", value: CALC, why: t("Vem da aba Auth, depois que o servidor responde 401 com o desafio Digest.") });
+    if (a?.type === "awsv4") {
+      list.push({ name: "X-Amz-Date", value: CALC, why: t("Faz parte da assinatura AWS.") });
+      if (a.session_token) list.push({ name: "X-Amz-Security-Token", value: CALC, why: t("Session token da aba Auth.") });
+      if (a.service === "s3") list.push({ name: "X-Amz-Content-Sha256", value: CALC, why: t("Hash do corpo, exigido pelo S3.") });
+    }
     else if (a?.type === "api_key" && a.in !== "query" && a.key)
       list.push({ name: a.key, value: CALC, why: t("Vem da aba Auth.") });
     const ctype: Record<string, string> = {
@@ -31,6 +39,7 @@
       text: "text/plain; charset=utf-8",
       form: "application/x-www-form-urlencoded",
       multipart: "multipart/form-data; boundary=" + CALC,
+      binary: mimeFor(tab.binaryFile),
     };
     if (ctype[tab.bodyMode]) {
       list.push({ name: "Content-Type", value: ctype[tab.bodyMode], why: t("Pelo tipo do corpo.") });
